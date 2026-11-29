@@ -101,7 +101,7 @@ function IdeActions({
       </Button>
       {submitted && (
         <p className="text-body-sm text-success">
-          Solution captured locally (playground — no server submit yet).
+          Solution captured locally — voice follow-up is ready below.
         </p>
       )}
     </div>
