@@ -13,15 +13,11 @@ export function toSandpackFiles(
   question: CodingQuestion,
   options: ToSandpackFilesOptions = {},
 ): SandpackFiles {
-  const starter =
-    question.starterCode?.trim() ||
-    "export default function Solution() {\n  return null;\n}";
-
   const propsLiteral = JSON.stringify(options.previewProps ?? {}, null, 2);
 
   return {
     "/Solution.js": {
-      code: ensureDefaultExport(starter),
+      code: getStarterCode(question),
       active: true,
     },
     "/App.js": {
@@ -41,6 +37,15 @@ export default function App() {
       readOnly: true,
     },
   };
+}
+
+/** What the editor shows before the candidate types anything. */
+export function getStarterCode(question: CodingQuestion): string {
+  const starter =
+    question.starterCode?.trim() ||
+    "export default function Solution() {\n  return null;\n}";
+
+  return ensureDefaultExport(starter);
 }
 
 /** Sandpack needs a default export so `/App.js` can import the solution. */

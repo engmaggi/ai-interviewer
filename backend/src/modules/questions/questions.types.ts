@@ -14,3 +14,16 @@ export interface QuestionDto {
   targetProficiency: "basic" | "developing" | "proficient" | "advanced" | "all_levels" | null;
   tags: string[];
 }
+
+/** A topic that has questions available, and which kinds. */
+export interface TopicDto {
+  code: string;
+  label: string;
+  questionTypes: QuestionDto["questionType"][];
+}
+
+/** SERVER ONLY grading data. Never put it in an API response. */
+export interface GradingGuide {
+  expectedAnswer: string | null;
+  rubric: string | null;
+}

@@ -230,7 +230,7 @@ Request ─► [1 Origin check + Zod validation]
 | Leaking the secret key | Only read in `src/lib/supabase/admin.ts` which imports `server-only` (build fails if the browser tries to import it); never `NEXT_PUBLIC_`; `.env.local` is git-ignored |
 | SQL injection | Prisma parameterises everything; the few raw queries use tagged templates (`Prisma.sql`/`$queryRaw`), never string concatenation; `LIKE` wildcards in search are escaped |
 | Stack traces / internals in errors | Unknown errors are logged server-side and returned as a generic 500 |
-| Stale sessions after password change | `reset-password` signs out all other devices |
+| Stale sessions after password change | `reset-password` ends every session; the user signs in again |
 | Weak/over-long passwords | 8–72 chars with a letter and a number (72 = bcrypt limit); Supabase also enforces its own minimum |
 | Caching of private responses | `Cache-Control: no-store` on every API response |
 
@@ -262,8 +262,7 @@ orbit-backend/
    │  ├─ api/admin/users/route.ts                         # list
    │  ├─ api/admin/users/[id]/route.ts                    # delete
    │  ├─ api/admin/users/[id]/account-type/route.ts       # promote / demote
-   │  ├─ auth/confirm/route.ts      # target of the links in our emails
-   │  └─ reset-password/page.tsx    # PLACEHOLDER page for the reset link (frontend replaces it)
+   │  └─ auth/confirm/route.ts      # target of the links in our emails
    ├─ modules/                      # BUSINESS LOGIC — one folder per feature
    │  ├─ auth/            auth.schemas.ts · auth.service.ts · auth.errors.ts
    │  ├─ profiles/        profiles.schemas.ts · profiles.service.ts · profiles.repository.ts · profiles.types.ts
@@ -345,8 +344,8 @@ The user changes their display name and seniority. `{ "displayName": "Ali K", "t
 
 ### 8.3 Forgot / reset password
 1. `POST /api/auth/forgot-password { email, captchaToken }` → always `202`.
-2. The email link (our template) goes to `/auth/confirm?token_hash=…&type=recovery&next=/reset-password`. The server verifies it, sets a short-lived **recovery session** cookie and redirects to the frontend route `/reset-password`. A bare-bones placeholder page for it ships in `src/app/reset-password/page.tsx` so the flow can be tested end to end; the frontend team replaces it.
-3. The frontend page posts `POST /api/auth/reset-password { password }`. The server requires that session (else 401 `RESET_LINK_INVALID`), updates the password, signs out other devices.
+2. The email link (our template) goes to `/auth/confirm?token_hash=…&type=recovery&next=/reset-password`. The server verifies it, sets a short-lived **recovery session** cookie and redirects to the frontend route `/reset-password`. A failed link redirects to `/reset-password?status=expired`.
+3. The frontend page posts `POST /api/auth/reset-password { password }`. The server requires that session (else 401 `RESET_LINK_INVALID`), updates the password and ends every session; the frontend then sends the user to `/sign-in`.
 
 ### 8.4 Admin
 `bootstrap script` → first admin. Then, logged in as an admin: list users, `PATCH …/account-type`, `DELETE …/{id}`. Delete removes the Auth user via the admin client; the profile disappears by `ON DELETE CASCADE`; an audit row is written.
@@ -507,7 +506,7 @@ Other modules should talk to `profiles` through `profilesService`, not by import
 
 * The API is same-origin, so `fetch("/api/me")` sends the cookies automatically. Do not store tokens yourself. For non-GET requests keep the default browser behaviour (it adds the `Origin` header).
 * Render the Turnstile widget on register, login and forgot-password forms and send its token as `captchaToken`. The widget **site key** goes in your own `NEXT_PUBLIC_TURNSTILE_SITE_KEY`; the **secret** lives only in the Supabase dashboard. Tokens are single-use: reset the widget after a failed attempt.
-* Pages you must build: `/login`, `/register`, `/forgot-password`, `/reset-password` (shown after the emailed link; posts to `/api/auth/reset-password` — a working placeholder exists, restyle or replace it), and handle `/?auth_error=invalid_or_expired_link`.
+* Pages you must build: `/login`, `/register`, `/forgot-password`, `/reset-password` (shown after the emailed link; posts to `/api/auth/reset-password`), and handle `/?auth_error=invalid_or_expired_link`.
 * Treat any `401` from `/api/*` as "send the user to login".
 * Show `details[].message` next to the matching `details[].path` for validation errors.
 * Form-friendly rules: password 8–72 chars with a letter and a number; years 0–60.

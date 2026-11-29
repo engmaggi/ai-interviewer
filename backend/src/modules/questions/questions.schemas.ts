@@ -7,4 +7,8 @@ export const listQuestionsQuerySchema = z.strictObject({
   difficulty: z.enum(DIFFICULTIES).optional(),
 });
 
+/** Query string of GET /api/questions/topics. */
+export const listTopicsQuerySchema = listQuestionsQuerySchema.omit({ topic: true });
+
+export type ListTopicsQuery = z.infer<typeof listTopicsQuerySchema>;
 export type ListQuestionsQuery = z.infer<typeof listQuestionsQuerySchema>;

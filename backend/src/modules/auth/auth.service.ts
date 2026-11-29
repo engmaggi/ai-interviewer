@@ -4,7 +4,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { developerRolesService } from "@/modules/developer-roles/developer-roles.service";
 import { profilesService } from "@/modules/profiles/profiles.service";
 import { mapAuthError } from "./auth.errors";
-import type { ForgotPasswordInput, LoginInput, RegisterInput, ResetPasswordInput } from "./auth.schemas";
+import type { ForgotPasswordInput, LoginInput, RegisterInput, ResendVerificationInput, ResetPasswordInput } from "./auth.schemas";
 
 export const authService = {
   /**
@@ -42,6 +42,23 @@ export const authService = {
     }
 
     return { message: "Check your email to confirm your account." };
+  },
+
+  /**
+   * Sends the confirmation email again. Like forgotPassword, it never reveals whether
+   * the email exists or is already confirmed; only caller-side problems are reported.
+   */
+  async resendVerification(input: ResendVerificationInput) {
+    const supabase = await createSupabaseServerClient();
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: input.email,
+      options: { captchaToken: input.captchaToken },
+    });
+    if (error && (error.code === "captcha_failed" || error.status === 429)) throw mapAuthError(error);
+    if (error) console.error("[resend-verification]", error.code, error.message);
+
+    return { message: "If this account still needs confirming, a new link has been sent." };
   },
 
   /** Email + password login. On success Supabase sets the session cookies. */
@@ -91,8 +108,13 @@ export const authService = {
     const { error } = await supabase.auth.updateUser({ password: input.password });
     if (error) throw mapAuthError(error);
 
-    // Security: after a password change, sign out every OTHER device.
-    await supabase.auth.signOut({ scope: "others" });
+    // Security: end every session, including this recovery session, so the user signs in
+    // again with the new password. The password is already changed, so a failure here is not fatal.
+    const { error: signOutError } = await supabase.auth.signOut({ scope: "global" });
+    if (signOutError) {
+      console.error("[reset-password] sign out", signOutError.code, signOutError.message);
+      await supabase.auth.signOut({ scope: "local" });
+    }
 
     return { message: "Your password has been updated." };
   },

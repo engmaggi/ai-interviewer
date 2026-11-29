@@ -1,6 +1,7 @@
 import "server-only";
+import { prisma } from "@/db/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import type { ListQuestionsQuery } from "./questions.schemas";
+import type { ListQuestionsQuery, ListTopicsQuery } from "./questions.schemas";
 
 /**
  * Explicit allow-list of columns. Server-only columns (expected answer, rubric,
@@ -43,6 +44,32 @@ export const questionsRepository = {
       select: candidateVisible,
     });
   },
+
+  /** The topic and type of every matching question, without its content. */
+  listTopics(tx: Prisma.TransactionClient, query: ListTopicsQuery) {
+    return tx.question.findMany({
+      where: {
+        assessmentDomain: query.assessmentDomain,
+        difficulty: query.difficulty,
+        questionType: { not: "voice_followup_template" },
+      },
+      distinct: ["topic", "questionType"],
+      orderBy: [{ topic: "asc" }, { questionType: "asc" }],
+      select: { topic: true, questionType: true },
+    });
+  },
+
+  /**
+   * Privileged read (bypasses RLS) of the server-only columns, for grading on the server.
+   * The result must never reach a client.
+   */
+  findGradingGuide(questionId: string, version: number) {
+    return prisma.question.findUnique({
+      where: { questionId_version: { questionId, version } },
+      select: { expectedAnswerOrEvidence: true, evaluationRubric: true },
+    });
+  },
+
     async findByQuestionId(
     tx: Prisma.TransactionClient,
     questionId: string,

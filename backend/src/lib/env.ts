@@ -27,6 +27,10 @@ const secretSchema = z.object({
   SUPABASE_SECRET_KEY: z.string().min(1),
 });
 
+const groqSchema = z.object({
+  GROQ_API_KEY: z.string().min(1),
+});
+
 function formatIssues(error: z.ZodError): string {
   return error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`).join("\n");
 }
@@ -70,4 +74,13 @@ export function supabaseSecretKey() {
     throw new Error(`Invalid server environment variables:\n${formatIssues(parsed.error)}\nSee .env.example`);
   }
   return parsed.data.SUPABASE_SECRET_KEY;
+}
+
+/** The Groq API key used by the AI interviewer. SERVER ONLY. */
+export function groqApiKey() {
+  const parsed = groqSchema.safeParse({ GROQ_API_KEY: process.env.GROQ_API_KEY });
+  if (!parsed.success) {
+    throw new Error(`Invalid server environment variables:\n${formatIssues(parsed.error)}\nSee .env.example`);
+  }
+  return parsed.data.GROQ_API_KEY;
 }

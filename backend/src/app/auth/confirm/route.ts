@@ -25,6 +25,9 @@ export async function GET(request: NextRequest) {
     if (!error) return NextResponse.redirect(new URL(next, appUrl));
   }
 
+  // A failed reset link goes to the reset page, which offers a new one.
+  if (type === "recovery") return NextResponse.redirect(new URL("/reset-password?status=expired", appUrl));
+
   // Invalid, expired or already-used link. The frontend can show a friendly message for this flag.
   return NextResponse.redirect(new URL("/?auth_error=invalid_or_expired_link", appUrl));
 }

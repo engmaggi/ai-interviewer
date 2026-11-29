@@ -83,3 +83,24 @@ DELETE {{base}}/api/admin/users/USER_ID
 ### prioritisation, problem_solving.   Domains: practice, behavioural, official.
 GET {{base}}/api/questions?assessmentDomain=practice&topic=javascript&difficulty=easy
 
+
+
+### ── Mock interview (log in first) ─────────────────────────────────────────────
+### Topics that have official questions at a difficulty (junior=easy, mid=medium, senior=hard)
+GET {{base}}/api/questions/topics?assessmentDomain=official&difficulty=medium
+
+### Next AI follow-up (the question must match your seniority; resend all answered follow-ups)
+POST {{base}}/api/interviews/respond
+Content-Type: application/json
+
+{
+  "questionId": "COD-04",
+  "submission": { "code": "", "explanation": "I keep the query in useState and filter during render." },
+  "followUps": []
+}
+
+### Resend the confirmation email
+POST {{base}}/api/auth/resend-verification
+Content-Type: application/json
+
+{ "email": "alice@example.com", "captchaToken": "XXXX.DUMMY.TOKEN.XXXX" }

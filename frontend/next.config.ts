@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 /** Paths owned by the backend service. On Vercel, `vercel.json` routes them; locally, these rewrites do. */
-const BACKEND_PATHS = ["/api/:path*", "/auth/confirm", "/reset-password"];
+const BACKEND_PATHS = ["/api/:path*", "/auth/confirm"];
 
 const nextConfig: NextConfig = {
   /* config options here */

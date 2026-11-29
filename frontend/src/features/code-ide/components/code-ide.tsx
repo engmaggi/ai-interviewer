@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   SandpackCodeEditor,
   SandpackConsole,
@@ -21,11 +21,26 @@ export type CodeIdeProps = {
   /** Props passed into the solution component inside the preview (e.g. sample items). */
   previewProps?: Record<string, unknown>;
   onSubmit?: (files: Record<string, string>) => void;
+  isSubmitting?: boolean;
+  submitLabel?: string;
+  /** Shown between the console and the actions, e.g. an explanation field. */
+  children?: ReactNode;
 };
 
 /** Browser IDE: prompt + Sandpack editor/preview/console for one coding question. */
-export function CodeIde({ question, previewProps, onSubmit }: CodeIdeProps) {
-  const files = toSandpackFiles(question, { previewProps });
+export function CodeIde({
+  question,
+  previewProps,
+  onSubmit,
+  isSubmitting,
+  submitLabel = "Submit solution",
+  children,
+}: CodeIdeProps) {
+  // Sandpack resets the editor when `files` changes identity, which would discard the candidate's code.
+  const files = useMemo(
+    () => toSandpackFiles(question, { previewProps }),
+    [question, previewProps],
+  );
   const [resetKey, setResetKey] = useState(0);
 
   return (
@@ -62,7 +77,11 @@ export function CodeIde({ question, previewProps, onSubmit }: CodeIdeProps) {
           <SandpackConsole style={{ height: 140 }} />
         </div>
 
+        {children && <div className="mt-4 flex flex-col gap-4">{children}</div>}
+
         <IdeActions
+          isSubmitting={isSubmitting}
+          submitLabel={submitLabel}
           onReset={() => setResetKey((key) => key + 1)}
           onSubmit={onSubmit}
         />
@@ -74,12 +93,15 @@ export function CodeIde({ question, previewProps, onSubmit }: CodeIdeProps) {
 function IdeActions({
   onReset,
   onSubmit,
+  isSubmitting,
+  submitLabel,
 }: {
+  isSubmitting?: boolean;
+  submitLabel: string;
   onReset: () => void;
   onSubmit?: (files: Record<string, string>) => void;
 }) {
   const { sandpack } = useSandpack();
-  const [submitted, setSubmitted] = useState(false);
 
   function handleSubmit() {
     const files: Record<string, string> = {};
@@ -88,22 +110,16 @@ function IdeActions({
     }
 
     onSubmit?.(files);
-    setSubmitted(true);
   }
 
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3">
-      <Button type="button" variant="outline" onClick={onReset}>
+      <Button type="button" variant="outline" disabled={isSubmitting} onClick={onReset}>
         Reset
       </Button>
-      <Button type="button" onClick={handleSubmit}>
-        Submit solution
+      <Button type="button" loading={isSubmitting} onClick={handleSubmit}>
+        {submitLabel}
       </Button>
-      {submitted && (
-        <p className="text-body-sm text-success">
-          Solution captured locally (playground — no server submit yet).
-        </p>
-      )}
     </div>
   );
 }

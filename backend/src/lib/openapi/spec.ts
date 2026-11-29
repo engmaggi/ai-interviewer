@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { forgotPasswordSchema, loginSchema, registerSchema, resetPasswordSchema } from "@/modules/auth/auth.schemas";
+import { forgotPasswordSchema, loginSchema, registerSchema, resendVerificationSchema, resetPasswordSchema } from "@/modules/auth/auth.schemas";
 import { changeAccountTypeSchema } from "@/modules/admin/admin.schemas";
+import { interviewResponseSchema } from "@/modules/interviews/interviews.schemas";
 import { updateProfileSchema } from "@/modules/profiles/profiles.schemas";
 import { ASSESSMENT_DOMAINS, DIFFICULTIES ,TOPIC_CODES, TOPIC_LABELS } from "@/modules/questions/questions.constants";
 
@@ -163,6 +164,7 @@ export function buildOpenApiSpec(serverUrl: string): Json {
       { name: "Auth", description: "Registration, login, sessions, password reset." },
       { name: "Profile", description: "The logged-in user's own profile." },
       { name: "Questions", description: "The question bank. Requires a signed-in user." },
+      { name: "Interviews", description: "AI follow-up questions. Requires a signed-in user." },
       { name: "Admin", description: "Administrator-only operations. 401 if not logged in, 403 `ADMIN_REQUIRED` if not an admin." },
     ],
     paths: {
@@ -290,12 +292,31 @@ export function buildOpenApiSpec(serverUrl: string): Json {
         },
       },
 
+      "/api/auth/resend-verification": {
+        post: {
+          tags: ["Auth"],
+          summary: "Send the confirmation email again",
+          description: `Always answers \`202\`, even for an unknown or confirmed email.\n\n${captchaNote}`,
+          security: noAuth,
+          requestBody: jsonBody(ref("ResendVerificationRequest"), {
+            email: "alice@example.com",
+            captchaToken: "XXXX.DUMMY.TOKEN.XXXX",
+          }),
+          responses: {
+            "202": success("Accepted.", ref("MessageResponse"), {
+              data: { message: "If this account still needs confirming, a new link has been sent." },
+            }),
+            ...errors([E.validation, E.invalidJson, E.captcha, E.badOrigin, E.rateLimited, E.internal]),
+          },
+        },
+      },
+
       "/api/auth/reset-password": {
         post: {
           tags: ["Auth"],
           summary: "Set a new password",
           description:
-            "Needs the short-lived **recovery session** created when the user clicks the link in the reset email (`GET /auth/confirm`). On success all OTHER devices are signed out.",
+            "Needs the short-lived **recovery session** created when the user clicks the link in the reset email (`GET /auth/confirm`). On success every session is ended, including this one: the user must log in again.",
           security: cookieAuth,
           requestBody: jsonBody(ref("ResetPasswordRequest"), { password: "NewPassw0rd123" }),
           responses: {
@@ -348,6 +369,52 @@ export function buildOpenApiSpec(serverUrl: string): Json {
               ],
             }),
             ...errors([E.validation, E.unauthenticated, E.internal]),
+          },
+        },
+      },
+
+      "/api/questions/topics": {
+        get: {
+          tags: ["Questions"],
+          summary: "List topics that have questions",
+          description: "Topics with at least one published question for the domain (and difficulty), with the question types each offers.",
+          security: cookieAuth,
+          parameters: [
+            { name: "assessmentDomain", in: "query", required: true, schema: { type: "string", enum: [...ASSESSMENT_DOMAINS] } },
+            { name: "difficulty", in: "query", required: false, schema: { type: "string", enum: [...DIFFICULTIES] } },
+          ],
+          responses: {
+            "200": success("The topics (possibly none).", ref("TopicListResponse"), {
+              data: [{ code: "react", label: "React", questionTypes: ["technical_knowledge", "coding_challenge"] }],
+            }),
+            ...errors([E.validation, E.unauthenticated, E.internal]),
+          },
+        },
+      },
+
+      "/api/interviews/respond": {
+        post: {
+          tags: ["Interviews"],
+          summary: "Get the next AI follow-up question",
+          description:
+            "Only official questions matching the user's seniority (junior=easy, mid=medium, senior=hard). Stateless: send the submission and every answered follow-up each time. After the last answer, `isComplete` is true, `followUp` is null and `evaluation` holds the score (0-100; `feedback` can be null). Limited to 25 questions and 25 scores per user and hour.",
+          security: cookieAuth,
+          requestBody: jsonBody(ref("InterviewResponseRequest"), {
+            questionId: "COD-04",
+            submission: { code: "export default function SearchableList() {}", explanation: "I used useState." },
+            followUps: [],
+          }),
+          responses: {
+            "200": success("The next step.", ref("InterviewResponse"), {
+              data: { questionId: "COD-04", totalFollowUps: 3, followUp: "Why useState rather than useReducer?", isComplete: false, evaluation: null },
+            }),
+            ...errors([
+              E.validation, E.invalidJson, E.unauthenticated, E.accountGone, E.badOrigin,
+              [403, "SENIORITY_MISMATCH", "This question does not match your seniority level."],
+              [404, "QUESTION_NOT_FOUND", "Interview question not found."],
+              E.rateLimited, E.internal,
+              [502, "UPSTREAM_ERROR", "The interviewer is unavailable right now. Please try again."],
+            ]),
           },
         },
       },
@@ -478,7 +545,7 @@ export function buildOpenApiSpec(serverUrl: string): Json {
           tags: ["Auth"],
           summary: "Target of the links in our emails (not called with fetch)",
           description:
-            "Exchanges the one-time `token_hash` from a confirm-signup or reset-password email for a session cookie, then redirects. Opened by the user's browser, not by your frontend code.\n\nOn success the redirect goes to `next` (only a path on our own site is accepted); on an invalid, expired or already-used link it goes to `/?auth_error=invalid_or_expired_link`.",
+            "Exchanges the one-time `token_hash` from a confirm-signup or reset-password email for a session cookie, then redirects. Opened by the user's browser, not by your frontend code.\n\nOn success the redirect goes to `next` (only a path on our own site is accepted); on an invalid, expired or already-used link it goes to `/?auth_error=invalid_or_expired_link` (reset links: `/reset-password?status=expired`).",
           security: noAuth,
           parameters: [
             { name: "token_hash", in: "query", required: true, schema: { type: "string" } },
@@ -508,6 +575,8 @@ export function buildOpenApiSpec(serverUrl: string): Json {
         RegisterRequest: fromZod(registerSchema, withEmailFormat),
         LoginRequest: fromZod(loginSchema, withEmailFormat),
         ForgotPasswordRequest: fromZod(forgotPasswordSchema, withEmailFormat),
+        ResendVerificationRequest: fromZod(resendVerificationSchema, withEmailFormat),
+        InterviewResponseRequest: fromZod(interviewResponseSchema),
         ResetPasswordRequest: fromZod(resetPasswordSchema),
         UpdateProfileRequest: fromZod(updateProfileSchema, (s) => ({ ...s, minProperties: 1 })),
         ChangeAccountTypeRequest: fromZod(changeAccountTypeSchema),
@@ -545,6 +614,56 @@ export function buildOpenApiSpec(serverUrl: string): Json {
           },
         },
         QuestionListResponse: { type: "object", required: ["data"], properties: { data: { type: "array", items: ref("Question") } } },
+        TopicListResponse: {
+          type: "object",
+          required: ["data"],
+          properties: {
+            data: {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["code", "label", "questionTypes"],
+                properties: {
+                  code: { type: "string", enum: [...TOPIC_CODES] },
+                  label: { type: "string" },
+                  questionTypes: { type: "array", items: { type: "string" } },
+                },
+              },
+            },
+          },
+        },
+        InterviewResponse: {
+          type: "object",
+          required: ["data"],
+          properties: {
+            data: {
+              type: "object",
+              required: ["questionId", "totalFollowUps", "followUp", "isComplete", "evaluation"],
+              properties: {
+                questionId: { type: "string" },
+                totalFollowUps: { type: "integer" },
+                followUp: { type: ["string", "null"] },
+                evaluation: {
+                  type: ["object", "null"],
+                  properties: {
+                    score: { type: "integer", minimum: 0, maximum: 100 },
+                    solutionScore: { type: "integer", minimum: 0, maximum: 100 },
+                    reasoningScore: { type: "integer", minimum: 0, maximum: 100 },
+                    feedback: {
+                      type: ["object", "null"],
+                      properties: {
+                        summary: { type: "string" },
+                        strengths: { type: "array", items: { type: "string" } },
+                        improvements: { type: "array", items: { type: "string" } },
+                      },
+                    },
+                  },
+                },
+                isComplete: { type: "boolean" },
+              },
+            },
+          },
+        },
         Profile: {
           type: "object",
           required: ["id", "email", "displayName", "accountType", "developerRole", "targetSeniority", "yearsOfExperience", "createdAt", "updatedAt"],

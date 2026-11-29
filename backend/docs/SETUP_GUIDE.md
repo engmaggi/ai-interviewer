@@ -344,10 +344,10 @@ First: `204`. Second: **401**.
      -d '{"email":"YOU@example.com","captchaToken":"XXXX.DUMMY.TOKEN.XXXX"}'
    ```
    Expected `202` (it returns `202` even for an unknown email, on purpose).
-2. Open the email and click **Reset my password**. Your browser opens `http://localhost:3000/reset-password`, a plain **placeholder page** with one password field (the frontend team will replace it with the real design). The link also signed your **browser** in with a short-lived *recovery session*; that is why the page needs no email or token.
-3. Type a new password such as `NewPassw0rd123` and click **Update password**. Expected message: `Your password has been updated.` (If you instead see an error such as "The reset link is invalid or has expired", request a new email.)
+2. Open the email and click **Reset my password**. Your browser opens `http://localhost:3000/reset-password` (served by the frontend, which must be running). The link also signed your **browser** in with a short-lived *recovery session*; that is why the page needs no email or token.
+3. Type a new password such as `NewPassw0rd123` twice and click **Update password**. You are signed out everywhere and sent to the sign-in page. (If you instead see an error such as "The reset link is invalid or has expired", request a new email.)
    *(Optional: this is exactly what the page does behind the scenes — it sends `POST /api/auth/reset-password` with `{ "password": "…" }`. You cannot do it from curl because the recovery session lives in the browser's cookies, not in curl's jar.)*
-4. Log in again (9.3) with the new password to confirm. Using an old/used link shows `/?auth_error=invalid_or_expired_link`.
+4. Log in again (9.3) with the new password to confirm. Using an old/used link shows `/reset-password?status=expired`.
 
 If all of 9.1–9.7 behave as described, **authentication works end to end.**
 

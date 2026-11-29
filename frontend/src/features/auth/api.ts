@@ -21,7 +21,10 @@ export const authApi = {
   forgotPassword: (input: WithCaptcha<ForgotPasswordValues>) =>
     api.post<MessageResponse>("/api/auth/forgot-password", input),
 
-  /** Requested from the backend team; returns 404 until it exists. */
+  /** Needs the recovery session from the emailed link. Ends every session on success. */
+  resetPassword: (password: string) =>
+    api.post<MessageResponse>("/api/auth/reset-password", { password }),
+
   resendVerification: (input: WithCaptcha<{ email: string }>) =>
     api.post<MessageResponse>("/api/auth/resend-verification", input),
 

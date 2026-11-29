@@ -12,7 +12,8 @@ Monorepo with two apps:
 ```bash
 # Backend (optional if you use the hosted API)
 cd backend
-cp .env.example .env
+cp .env.example .env.local
+# Set GROQ_API_KEY (https://console.groq.com/keys) for the interview follow-ups
 npm install
 npm run dev -- -p 3001
 

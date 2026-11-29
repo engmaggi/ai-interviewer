@@ -1,9 +1,9 @@
 import "server-only";
 import { withUserContext } from "@/db/with-user-context";
 import { TOPIC_LABELS } from "./questions.constants";
-import type { ListQuestionsQuery } from "./questions.schemas";
+import type { ListQuestionsQuery, ListTopicsQuery } from "./questions.schemas";
 import { questionsRepository, type QuestionRow } from "./questions.repository";
-import type { QuestionDto } from "./questions.types";
+import type { GradingGuide, QuestionDto, TopicDto } from "./questions.types";
 
 function toDto(row: QuestionRow): QuestionDto {
   return {
@@ -34,6 +34,25 @@ export const questionsService = {
     // Rows are ordered newest version first within each question id.
     return rows.filter((r) => !seen.has(r.questionId) && seen.add(r.questionId)).map(toDto);
   },
+
+  /** Topics that have at least one published question, with the question types each one offers. */
+  async listTopics(userId: string, query: ListTopicsQuery): Promise<TopicDto[]> {
+    const rows = await withUserContext(userId, (tx) => questionsRepository.listTopics(tx, query));
+    const topics = new Map<string, TopicDto>();
+    for (const row of rows) {
+      const topic = topics.get(row.topic) ?? { code: row.topic, label: TOPIC_LABELS[row.topic], questionTypes: [] };
+      topic.questionTypes.push(row.questionType as QuestionDto["questionType"]);
+      topics.set(row.topic, topic);
+    }
+    return [...topics.values()];
+  },
+
+  /** For server-side grading only: check access to the question first and never return this to a client. */
+  async getGradingGuide(questionId: string, version: number): Promise<GradingGuide> {
+    const row = await questionsRepository.findGradingGuide(questionId, version);
+    return { expectedAnswer: row?.expectedAnswerOrEvidence ?? null, rubric: row?.evaluationRubric ?? null };
+  },
+
     async findByQuestionId(userId: string, questionId: string): Promise<QuestionDto | null> {
     const row = await withUserContext(userId, (tx) =>
       questionsRepository.findByQuestionId(tx, questionId),

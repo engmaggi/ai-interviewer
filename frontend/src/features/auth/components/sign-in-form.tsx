@@ -20,7 +20,7 @@ import { AuthCard } from "./auth-card";
 
 const FIELD_NAMES = ["email", "password"] as const;
 
-export function SignInForm() {
+export function SignInForm({ passwordReset = false }: { passwordReset?: boolean }) {
   const router = useRouter();
   const captcha = useCaptcha();
   const [serverError, setServerError] = useState<string>();
@@ -68,6 +68,11 @@ export function SignInForm() {
       description="Sign in to continue your developer journey."
     >
       <form onSubmit={onSubmit} noValidate className="mt-2 flex flex-col gap-4">
+        {passwordReset && !serverError && (
+          <Alert variant="success">
+            Your password has been updated. Sign in with your new password.
+          </Alert>
+        )}
         {serverError && <Alert>{serverError}</Alert>}
 
         <FormField

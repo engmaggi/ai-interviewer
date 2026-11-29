@@ -27,6 +27,13 @@ export const candidateNavItems: NavItem[] = [
     compact: true,
   },
   {
+    label: "Mock interview",
+    shortLabel: "Interview",
+    href: "/interview",
+    icon: "interview",
+    compact: true,
+  },
+  {
     label: "Skill profile",
     shortLabel: "Skills",
     href: "/skill-profile",
