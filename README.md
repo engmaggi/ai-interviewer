@@ -1,32 +1,214 @@
 # Orbit (AI Interviewer)
 
-Monorepo with two apps:
+Monorepo for Orbit: a coding assessment with an AI voice follow-up interview.
 
-| App | Path | Host |
+| Part | Path | What it does | Hosted on |
+| --- | --- | --- | --- |
+| Frontend (Next.js) | [`frontend/`](./frontend) | UI, code IDE, voice screen, LiveKit room tokens (`/livekit/token`) | Vercel |
+| Backend (Next.js API) | [`backend/`](./backend) | Auth, question bank, AI code review and grading (`/api/*`) | Render |
+| Voice agent (Python) | [`agent/`](./agent) | Joins the LiveKit room and runs the spoken interview | LiveKit Cloud (`us-east`) |
+
+External services: **Supabase** (auth + Postgres), **LiveKit Cloud** (voice rooms + agent
+hosting), **Groq** (code review, grading, and the agent's speech-to-text, LLM and text-to-speech).
+
+```
+Browser ──► Frontend :3000 ──(/api/* rewrite)──► Backend :3001 ──► Supabase, Groq
+   │              └─ /livekit/token
+   └──── audio ────► LiveKit Cloud room ◄──── Voice agent ──► Groq
+```
+
+The interview flow: pick a challenge (`/practice` or `/assessments/playground`) → Submit →
+AI code review → voice interview (`/assessments/voice-interview`) → results
+(`/assessments/results`).
+
+---
+
+## 1. Prerequisites (once)
+
+- **Node.js 22** and npm
+- **Python 3.11+** (the agent runs on 3.13) — only to run the agent locally
+- **LiveKit CLI** (`lk`) — to deploy and watch the agent
+  ```powershell
+  winget install LiveKit.LiveKitCLI
+  ```
+  Open a new terminal and check `lk --version`. If `lk` is not found, winget did not add it
+  to `PATH`; add its folder once (the path from the install output, usually
+  `%LOCALAPPDATA%\Microsoft\WinGet\Packages\LiveKit.LiveKitCLI_*`) and restart VS Code:
+  ```powershell
+  $lkDir = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -Filter "LiveKit.LiveKitCLI_*").FullName
+  [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$lkDir", "User")
+  ```
+- Access to the team's **Supabase**, **LiveKit Cloud** and **Groq** keys
+
+### Env files: `.env` vs `.env.local`
+
+Each app reads two files, both **git-ignored** (never commit them — `.env` holds secrets too):
+
+| File | Holds | Example |
 | --- | --- | --- |
-| Frontend (Next.js) | [`frontend/`](./frontend) | Vercel |
-| Backend (Next.js API) | [`backend/`](./backend) | Render |
+| `.env` | **The full deployment set** (every variable, production values, secrets included). It's the copy you paste into the hosting dashboard. | `BACKEND_URL=https://ai-interviewer-5kzg.onrender.com` |
+| `.env.local` | Your local overrides and local-only settings | `BACKEND_URL=http://localhost:3001`, `ALLOWED_ORIGINS=http://localhost:3000` |
 
-## Local development
+`.env.local` wins over `.env` (Next.js, and the agent's `python-dotenv` load order), so on
+your machine the local values apply. Local-only settings such as `ALLOWED_ORIGINS=localhost`
+go **only** in `.env.local`. `.env.example` (committed) lists every variable without values.
 
-```bash
-# Backend (optional if you use the hosted API)
+**Deploying env changes.** Vercel and Render don't read these files — paste the app's `.env`
+into the dashboard (both accept a whole `.env` at once):
+
+- **Vercel** (frontend): Project → Settings → Environment Variables → paste `frontend/.env`
+  → choose *Production* (and *Preview* if used) → **redeploy**. `NEXT_PUBLIC_*` values are
+  baked in at build time, so they only change with a new build.
+- **Render** (backend): Service → Environment → *Add from .env* → paste `backend/.env` → save
+  (Render redeploys).
+- **LiveKit Cloud** (agent): `lk agent update-secrets --secrets-file .env.agent` from `agent/`.
+
+Keep `.env` in sync with what is actually in the dashboards; if they differ, the dashboard wins.
+
+What the URL variables mean (easy to mix up):
+
+| Variable | App | Must be |
+| --- | --- | --- |
+| `BACKEND_URL` | frontend | Where `/api/*` is forwarded: Render, or `http://localhost:3001` locally |
+| `NEXT_PUBLIC_APP_URL` | frontend | The address people open: the Vercel URL, or `http://localhost:3000` locally |
+| `NEXT_PUBLIC_APP_URL` | backend | Also the **frontend** address people open (not the Render URL): it's where email links land after `/auth/confirm`, and the origin the CSRF check accepts |
+| `ALLOWED_ORIGINS` | backend | Extra frontend origins the CSRF check accepts (comma-separated) |
+
+---
+
+## 2. Backend (port 3001)
+
+```powershell
 cd backend
-cp .env.example .env
+copy .env.example .env.local     # then fill it in (see backend/docs/SETUP_GUIDE.md)
 npm install
 npm run dev -- -p 3001
+```
 
-# Frontend
+In `backend/.env.local`, besides the Supabase/database values:
+
+| Variable | Why |
+| --- | --- |
+| `GROQ_API_KEY` | AI code review (`/api/assessments/submit`) and grading (`/api/assessments/evaluate`) |
+| `ALLOWED_ORIGINS=http://localhost:3000` | Local only. The CSRF check otherwise rejects the local frontend with **"Cross-origin requests are not allowed."** Never set `localhost` on Render. |
+
+> Use `.env.local`: `npm run questions:import` and `npm run db:verify` read that file.
+> (`npm run dev` also reads `.env`.)
+
+Check: <http://localhost:3001/api/health> → `{"data":{"status":"ok"}}`.
+API docs in development: <http://localhost:3001/api/docs>.
+
+---
+
+## 3. Frontend (port 3000)
+
+```powershell
 cd frontend
-cp .env.example .env.local
-# Set BACKEND_URL to http://localhost:3001 or https://ai-interviewer-5kzg.onrender.com
+copy .env.example .env.local     # then fill it in
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+In `frontend/.env.local`:
 
-## Deploy
+| Variable | Value |
+| --- | --- |
+| `BACKEND_URL` | `http://localhost:3001` while working on backend code; `https://ai-interviewer-5kzg.onrender.com` to use the hosted API |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The LiveKit Cloud project (server only, never `NEXT_PUBLIC_`) |
+| Supabase / Turnstile values | See the comments in `.env.example` |
 
-- **Vercel:** set Root Directory to `frontend`. Required env includes `BACKEND_URL` pointing at the Render API.
-- **Render:** set Root Directory to `backend`.
+`BACKEND_URL` is read when the dev server starts: **restart `npm run dev` after changing it.**
+Make sure only one frontend is running (Next refuses a second one, and an old one keeps the old URL).
+
+Open <http://localhost:3000> and sign in.
+
+> The hosted Render API only has what is deployed there. A new backend route (for example
+> one from your branch) returns 404 → "Something went wrong" until you point `BACKEND_URL`
+> at your local backend or deploy it.
+
+---
+
+## 4. Voice agent
+
+The agent is **deployed on LiveKit Cloud** (agent `CA_KkbfctjTt4T6`, region `us-east`, the
+closest to Groq's servers). It joins every interview room on its own, so for normal
+development **you don't run anything** — just have the frontend's LiveKit keys set.
+
+### 4.1 One-time CLI setup
+
+Register the project in the CLI so `lk` works without a browser login (values from
+`agent/.env.local`):
+
+```powershell
+lk project add orbit --url <LIVEKIT_URL> --api-key <LIVEKIT_API_KEY> --api-secret <LIVEKIT_API_SECRET> --default
+```
+
+### 4.2 Everyday commands (run from `agent/`, which holds `livekit.toml`)
+
+| Command | What it does |
+| --- | --- |
+| `lk agent status` | Is the agent running, which version, which region |
+| `lk agent logs` | Live logs (use while testing an interview) |
+| `lk agent deploy` | Ship your changes to `agent.py` / `requirements.txt` (builds on LiveKit's servers; Docker is not needed locally) |
+| `lk agent update-secrets --secrets-file .env.agent` | Change the agent's secrets (restarts it) |
+| `lk agent versions` / `lk agent rollback` | List versions / go back to a previous one |
+
+`agent/.env.agent` (git-ignored) holds only `GROQ_API_KEY` and any `ORBIT_*` overrides.
+Never put `LIVEKIT_*` in it — LiveKit Cloud injects those.
+
+### 4.3 Running the agent locally (only when changing agent code)
+
+```powershell
+cd agent
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env.local     # LiveKit keys (same project as the frontend) + GROQ_API_KEY
+python agent.py dev
+```
+
+While the deployed agent is running, LiveKit can send an interview to **either** agent. To
+be sure you are testing your local code, deploy it (`lk agent deploy`) instead, or watch
+which agent picks up the job in `lk agent logs`. **Stop the local agent (`Ctrl+C`) when you
+are done** — see the TTS quota below.
+
+More detail: [`agent/README.md`](./agent/README.md).
+
+---
+
+## 5. Try the full flow
+
+1. Backend (§2) and frontend (§3) running; the deployed agent running (`lk agent status`).
+2. Sign in at <http://localhost:3000>.
+3. Open **Practice** (sidebar) or **Assessments → Open code IDE playground**, pick a challenge,
+   write a solution, **Submit**.
+4. The voice interview opens. Allow the microphone. The first interview after the agent has
+   been idle can take **10–20 s** to start (free plan cold start); the screen waits 30 s before
+   saying the interviewer hasn't joined.
+5. Answer the questions (wait for each question to finish — speech during the interviewer's
+   turn is ignored). Then **See your results**.
+
+---
+
+## 6. Troubleshooting
+
+| Symptom | Cause → fix |
+| --- | --- |
+| "Something went wrong" on Submit | The backend returned non-JSON (usually a 404 from the hosted API, or the backend is down). Point `BACKEND_URL` at the local backend, restart the frontend. |
+| "Cross-origin requests are not allowed." | Add `ALLOWED_ORIGINS=http://localhost:3000` to `backend/.env.local`. |
+| "The interviewer hasn't joined" | `lk agent status` / `lk agent logs`. Running locally? Check `python agent.py dev` printed `registered worker`. |
+| Interviewer goes silent mid-sentence | Groq TTS daily quota (~3,600 tokens ≈ 7 interviews) is used up; the agent log shows `Groq TTS failed (HTTP 429) … per day`. |
+| `lk : The term 'lk' is not recognized` | The CLI folder is not on `PATH` (§1). |
+| `lk … authentication failed: 400` | The CLI has no project configured — run §4.1. |
+| A new frontend says "Another next dev server is already running" | Stop the old one (`taskkill /PID <pid> /F`, the PID is in the message). |
+
+---
+
+## 7. Deploy
+
+- **Vercel (frontend):** Root Directory `frontend`. Set `BACKEND_URL` (the Render API) and the
+  LiveKit and Supabase variables.
+- **Render (backend):** Root Directory `backend`. Set `GROQ_API_KEY` and the Supabase variables.
+  Do **not** set `ALLOWED_ORIGINS` to `localhost`.
+- **LiveKit Cloud (agent):** `cd agent` then `lk agent deploy` (§4.2). The agent is not hosted
+  on Render: it's a long-running worker with no inbound HTTP, which Render's free tier puts to sleep.

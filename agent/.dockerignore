@@ -1,0 +1,12 @@
+# Keep secrets, local tooling and test artefacts out of the LiveKit Cloud image.
+.env*
+.venv/
+__pycache__/
+*.pyc
+*.log
+*.wav
+test_tts.py
+livekit.toml
+Dockerfile
+.dockerignore
+README.md

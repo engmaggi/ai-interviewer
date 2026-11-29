@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 
 /**
- * The agent normally joins in 2–10 s (a cold worker on Windows took ~9 s in the
- * logs), so 15 s without it means it is offline or stuck.
+ * A running agent joins in 2–10 s, but on LiveKit Cloud's free (Build) plan an
+ * idle agent is shut down and takes 10–20 s to start for the next session.
+ * 30 s without it means it is offline or stuck.
  */
-export const AGENT_JOIN_TIMEOUT_MS = 15_000;
+export const AGENT_JOIN_TIMEOUT_MS = 30_000;
 
 /**
  * True once `waiting` has stayed true for `timeoutMs`.
