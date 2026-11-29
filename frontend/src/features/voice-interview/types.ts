@@ -9,12 +9,20 @@ export type VoiceInterviewStatus =
   | "completed"
   | "error";
 
-/** Mock follow-up shaped like a future backend agent response. */
-export type MockFollowUpQuestion = {
+/** What the Python voice agent needs to know, sent in the LiveKit token metadata. */
+export type VoiceInterviewContext = {
   questionId: string;
-  prompt: string;
+  questionTitle: string;
+  questionPrompt: string;
+  /** The candidate's submitted code, if any. */
+  solution?: string;
+};
+
+/** Follow-up progress the agent publishes as participant attributes. */
+export type FollowUpProgress = {
   turnIndex: number;
   totalTurns: number;
+  isComplete: boolean;
 };
 
 export type LiveKitTokenResponse = {
@@ -22,4 +30,12 @@ export type LiveKitTokenResponse = {
   participantToken: string;
   roomName: string;
   participantName: string;
+};
+
+/** Old single mock question. Unused now: delete together with `lib/mock-follow-up.ts`. */
+export type MockFollowUpQuestion = {
+  questionId: string;
+  prompt: string;
+  turnIndex: number;
+  totalTurns: number;
 };

@@ -1,0 +1,69 @@
+
+> orbit@0.1.0 dev
+> next dev
+
+▲ Next.js 16.4.5 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://192.168.1.3:3000
+- Environments: .env.local, .env
+✓ Ready in 2.1s
+✓ Running next.config.ts took 360ms
+- Cache Components enabled
+- Partial Prefetching enabled
+
+○ Compiling / ...
+ GET / 200 in 5.9s (next.js: 3.9s, proxy.ts: 538ms, application-code: 1403ms)
+ GET /assessments/playground 200 in 7.4s (next.js: 3.4s, proxy.ts: 1095ms, application-code: 2.8s)
+ POST /sign-in 200 in 1020ms (next.js: 750ms, proxy.ts: 7ms, application-code: 262ms)
+✓ Compiled in 958ms
+✓ Compiled in 1080ms
+✓ Compiled in 269ms
+Error: aborted
+    at ignore-listed frames {
+  code: 'ECONNRESET'
+}
+⨯ uncaughtException: Error: aborted
+    at ignore-listed frames {
+  code: 'ECONNRESET'
+}
+⨯ uncaughtException:  Error: aborted
+    at ignore-listed frames {
+  code: 'ECONNRESET'
+}
+Error: aborted
+    at ignore-listed frames {
+  code: 'ECONNRESET'
+}
+⨯ uncaughtException: Error: aborted
+    at ignore-listed frames {
+  code: 'ECONNRESET'
+}
+⨯ uncaughtException:  Error: aborted
+    at ignore-listed frames {
+  code: 'ECONNRESET'
+}
+○ Compiling /livekit/token ...
+ GET /assessments/playground 200 in 42s (next.js: 2.9s, proxy.ts: 340ms, application-code: 39.2s)
+ GET /assessments/playground 200 in 24.4s (next.js: 392ms, proxy.ts: 874ms, application-code: 23.1s)
+ GET / 200 in 2.5s (next.js: 698ms, proxy.ts: 547ms, application-code: 1273ms)
+Route /assessments/playground is rendering with server caches disabled. For this navigation, Component Metadata in React DevTools will not accurately reflect what is statically prerenderable and runtime prefetchable. See more info here: https://nextjs.org/docs/messages/cache-bypass-in-dev
+ GET /assessments/playground 200 in 3.1s (next.js: 469ms, proxy.ts: 1187ms, application-code: 1476ms)
+ POST /livekit/token 200 in 775ms (next.js: 328ms, proxy.ts: 366ms, application-code: 82ms)
+ POST /livekit/token 200 in 815ms (next.js: 392ms, proxy.ts: 394ms, application-code: 29ms)
+ GET /assessments/playground 200 in 3.4s (next.js: 173ms, proxy.ts: 1679ms, application-code: 1579ms)
+ POST /livekit/token 200 in 1092ms (next.js: 769ms, proxy.ts: 292ms, application-code: 31ms)
+ POST /livekit/token 200 in 1138ms (next.js: 767ms, proxy.ts: 339ms, application-code: 32ms)
+✓ Compiled in 3.2s
+ POST /livekit/token 200 in 1256ms (next.js: 198ms, proxy.ts: 970ms, application-code: 87ms)
+ POST /livekit/token 200 in 1272ms (next.js: 287ms, proxy.ts: 965ms, application-code: 20ms)
+✓ Compiled in 1653ms
+[browser] ⨯ unhandledRejection: DataStreamError: Room disconnected in the middle of receiving data
+ POST /livekit/token 200 in 753ms (next.js: 366ms, proxy.ts: 353ms, application-code: 34ms)
+ POST /livekit/token 200 in 809ms (next.js: 373ms, proxy.ts: 399ms, application-code: 37ms)
+✓ Compiled in 376ms
+✓ Compiled in 131ms
+ POST /livekit/token 200 in 2.3s (next.js: 1903ms, proxy.ts: 332ms, application-code: 47ms)
+✓ Compiled in 2.2s
+ POST /livekit/token 200 in 2.4s (next.js: 1982ms, proxy.ts: 364ms, application-code: 103ms)
+ POST /livekit/token 200 in 2.6s (next.js: 1958ms, proxy.ts: 638ms, application-code: 19ms)
+ POST /livekit/token 200 in 401ms (next.js: 42ms, proxy.ts: 220ms, application-code: 140ms)

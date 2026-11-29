@@ -4,3 +4,6 @@ export const AI_CONFIG = {
   temperature: 0.4,
   maxTokens: 1024,
 } as const;
+
+/** How many follow-up questions the interviewer asks per original question. */
+export const MAX_FOLLOW_UPS = 3;

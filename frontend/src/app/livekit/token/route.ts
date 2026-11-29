@@ -1,12 +1,20 @@
 import { AccessToken } from "livekit-server-sdk";
 import { NextResponse } from "next/server";
 
-export const runtime = "nodejs";
-
 type TokenRequestBody = {
   roomName?: string;
   participantName?: string;
+  /** Question + submitted code for the Python voice agent (see agent/agent.py). */
+  interview?: {
+    questionId?: string;
+    questionTitle?: string;
+    questionPrompt?: string;
+    solution?: string;
+  };
 };
+
+const clip = (value: unknown, max: number) =>
+  typeof value === "string" ? value.slice(0, max) : undefined;
 
 /**
  * Mints a short-lived LiveKit participant token.
@@ -36,9 +44,18 @@ export async function POST(request: Request) {
   const participantName =
     body.participantName?.trim() || `candidate-${crypto.randomUUID().slice(0, 8)}`;
 
+  const interview = body.interview ?? {};
+  const metadata = JSON.stringify({
+    questionId: clip(interview.questionId, 100),
+    questionTitle: clip(interview.questionTitle, 500),
+    questionPrompt: clip(interview.questionPrompt, 4000),
+    solution: clip(interview.solution, 8000),
+  });
+
   const token = new AccessToken(apiKey, apiSecret, {
     identity: participantName,
     name: participantName,
+    metadata,
     ttl: "15m",
   });
 

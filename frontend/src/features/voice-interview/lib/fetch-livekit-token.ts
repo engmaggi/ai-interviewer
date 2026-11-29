@@ -1,8 +1,9 @@
-import type { LiveKitTokenResponse } from "../types";
+import type { LiveKitTokenResponse, VoiceInterviewContext } from "../types";
 
 export async function fetchLiveKitToken(input?: {
   roomName?: string;
   participantName?: string;
+  interview?: VoiceInterviewContext;
 }): Promise<LiveKitTokenResponse> {
   const response = await fetch("/livekit/token", {
     method: "POST",
@@ -10,6 +11,7 @@ export async function fetchLiveKitToken(input?: {
     body: JSON.stringify({
       roomName: input?.roomName,
       participantName: input?.participantName,
+      interview: input?.interview,
     }),
   });
 

@@ -19,6 +19,14 @@ type Message = {
   text: string;
 };
 
+type InterviewReply = {
+  questionId: string;
+  followUp: string | null;
+  turnIndex: number;
+  totalTurns: number;
+  isComplete: boolean;
+};
+
 const TOPICS = [
   ["javascript", "JavaScript"],
   ["typescript", "TypeScript"],
@@ -57,6 +65,11 @@ export default function InterviewPage() {
   const [loadingQuestions, setLoadingQuestions] = useState(false);
   const [sendingAnswer, setSendingAnswer] = useState(false);
   const [error, setError] = useState("");
+  const [followUpProgress, setFollowUpProgress] = useState<{
+    turnIndex: number;
+    totalTurns: number;
+  } | null>(null);
+  const [isComplete, setIsComplete] = useState(false);
 
   const currentQuestion = questions[questionIndex];
 
@@ -66,6 +79,8 @@ export default function InterviewPage() {
     setQuestions([]);
     setMessages([]);
     setAnswer("");
+    setFollowUpProgress(null);
+    setIsComplete(false);
 
     try {
       const response = await fetch(
@@ -91,8 +106,9 @@ export default function InterviewPage() {
   }
 
   async function submitAnswer() {
-    if (!currentQuestion || !answer.trim()) return;
+    if (!currentQuestion || !answer.trim() || isComplete) return;
 
+    const candidateResponse = answer.trim();
     setSendingAnswer(true);
     setError("");
 
@@ -103,21 +119,25 @@ export default function InterviewPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           questionId: currentQuestion.questionId,
-          candidateResponse: answer.trim(),
+          candidateResponse,
+          // Earlier turns, so the AI does not repeat questions already covered.
+          history: messages,
         }),
       });
 
-      const data = await readApiResponse<{
-        questionId: string;
-        followUp: string;
-        isComplete: boolean;
-      }>(response);
+      const data = await readApiResponse<InterviewReply>(response);
+      const followUp = data.followUp;
 
       setMessages((previous) => [
         ...previous,
-        { role: "candidate", text: answer.trim() },
-        { role: "interviewer", text: data.followUp },
+        { role: "candidate", text: candidateResponse },
+        ...(followUp ? [{ role: "interviewer" as const, text: followUp }] : []),
       ]);
+      setFollowUpProgress({
+        turnIndex: data.turnIndex,
+        totalTurns: data.totalTurns,
+      });
+      setIsComplete(data.isComplete);
       setAnswer("");
     } catch (err) {
       setError(
@@ -131,6 +151,8 @@ export default function InterviewPage() {
   function nextQuestion() {
     setQuestionIndex((index) => index + 1);
     setMessages([]);
+    setFollowUpProgress(null);
+    setIsComplete(false);
     setAnswer("");
     setError("");
   }
@@ -140,8 +162,8 @@ export default function InterviewPage() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">AI Interview</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Practise with real questions and receive an AI-generated follow-up
-          based on your answer.
+          Practise with real questions and answer a short series of
+          AI-generated follow-up questions based on your answers.
         </p>
       </header>
 
@@ -234,7 +256,16 @@ export default function InterviewPage() {
 
           {messages.length > 0 && (
             <div className="flex flex-col gap-3 border-t pt-4">
-              <h3 className="font-medium">Interview conversation</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-medium">Interview conversation</h3>
+                {followUpProgress && (
+                  <span className="text-xs text-muted-foreground">
+                    {isComplete
+                      ? "All follow-ups answered"
+                      : `Follow-up ${followUpProgress.turnIndex} of ${followUpProgress.totalTurns}`}
+                  </span>
+                )}
+              </div>
 
               {messages.map((message, index) => (
                 <div
@@ -254,6 +285,15 @@ export default function InterviewPage() {
             </div>
           )}
 
+          {isComplete && (
+            <div className="rounded-lg border bg-muted p-3 text-sm">
+              That&apos;s the end of the follow-ups for this question.
+              {questionIndex < questions.length - 1
+                ? " Move on to the next question when you're ready."
+                : " You've finished all the questions for this topic."}
+            </div>
+          )}
+
           <div className="flex flex-col gap-3 border-t pt-4">
             <label htmlFor="candidate-answer" className="text-sm font-medium">
               Your answer
@@ -266,7 +306,7 @@ export default function InterviewPage() {
               placeholder="Take your time and explain your thinking..."
               rows={6}
               maxLength={12000}
-              disabled={sendingAnswer}
+              disabled={sendingAnswer || isComplete}
               className="w-full rounded-md border bg-background p-3 text-sm leading-6"
             />
 
@@ -290,7 +330,7 @@ export default function InterviewPage() {
                 <button
                   type="button"
                   onClick={submitAnswer}
-                  disabled={!answer.trim() || sendingAnswer}
+                  disabled={!answer.trim() || sendingAnswer || isComplete}
                   className="min-h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50"
                 >
                   {sendingAnswer ? "Thinking..." : "Submit answer"}
@@ -302,4 +342,4 @@ export default function InterviewPage() {
       )}
     </main>
   );
-}
+}

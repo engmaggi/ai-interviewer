@@ -1,17 +1,20 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useState } from "react";
 import { Mic, MicOff, PhoneOff, RotateCcw } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 
 import { useLiveKitRoom } from "../hooks/use-livekit-room";
-import { getMockFollowUpQuestion } from "../lib/mock-follow-up";
-import type { VoiceInterviewStatus } from "../types";
+import type { AudioDeviceKind } from "../lib/audio-device-storage";
+import type { VoiceInterviewContext, VoiceInterviewStatus } from "../types";
 
 export type VoiceInterviewPanelProps = {
-  codingQuestionId: string;
+  /** Question and submitted code, passed to the voice agent. */
+  interview: VoiceInterviewContext;
   onClose?: () => void;
 };
 
@@ -19,54 +22,82 @@ const STATUS_LABEL: Record<VoiceInterviewStatus, string> = {
   idle: "Idle",
   connecting: "Connecting",
   listening: "Listening",
-  speaking: "Agent speaking",
+  speaking: "Interviewer speaking",
   muted: "Mic muted",
-  processing: "Processing",
+  processing: "Thinking",
   completed: "Completed",
   error: "Error",
 };
 
-export function VoiceInterviewPanel({
-  codingQuestionId,
-  onClose,
-}: VoiceInterviewPanelProps) {
-  const followUp = getMockFollowUpQuestion(codingQuestionId);
-  const spokenRef = useRef(false);
+function DeviceSelect({
+  kind,
+  label,
+  devices,
+  value,
+  onChange,
+}: {
+  kind: AudioDeviceKind;
+  label: string;
+  devices: MediaDeviceInfo[];
+  value?: string;
+  onChange: (kind: AudioDeviceKind, deviceId: string) => Promise<void>;
+}) {
+  const id = `voice-${kind}`;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Select
+        id={id}
+        value={value}
+        onChange={(event) => void onChange(kind, event.target.value)}
+      >
+        {devices.map((device, index) => (
+          <option key={device.deviceId || index} value={device.deviceId}>
+            {device.label || `${label} ${index + 1}`}
+          </option>
+        ))}
+      </Select>
+    </div>
+  );
+}
+
+export function VoiceInterviewPanel({ interview, onClose }: VoiceInterviewPanelProps) {
+  // A fresh room per session, so a new agent is dispatched every time.
+  const [roomName] = useState(
+    () => `orbit-${interview.questionId}-${crypto.randomUUID().slice(0, 8)}`,
+  );
   const {
     status,
     errorMessage,
     isMicEnabled,
     roomLabel,
+    agentConnected,
+    interviewerText,
+    progress,
+    devices,
+    activeDevices,
+    speakerSelectable,
+    selectDevice,
     toggleMute,
     endSession,
     retry,
   } = useLiveKitRoom({
     enabled: true,
-    roomName: `orbit-${codingQuestionId}`,
-    participantName: `candidate-${codingQuestionId}`,
+    roomName,
+    participantName: `candidate-${interview.questionId}`,
+    interview,
   });
 
-  // Until the real LiveKit agent is wired, speak the mock follow-up via the browser.
-  useEffect(() => {
-    if (status !== "listening" || spokenRef.current) return;
-    if (typeof window === "undefined" || !window.speechSynthesis) return;
-
-    spokenRef.current = true;
-    const utterance = new SpeechSynthesisUtterance(followUp.prompt);
-    utterance.lang = "en-US";
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utterance);
-
-    return () => {
-      window.speechSynthesis.cancel();
-    };
-  }, [followUp.prompt, status]);
-
   async function handleEnd() {
-    window.speechSynthesis?.cancel();
     await endSession();
     onClose?.();
   }
+
+  const progressLabel = progress
+    ? progress.isComplete
+      ? "All follow-ups answered"
+      : `Follow-up ${progress.turnIndex} of ${progress.totalTurns}`
+    : null;
 
   return (
     <section className="flex flex-col gap-4 rounded-control border border-border bg-card p-5">
@@ -76,7 +107,7 @@ export function VoiceInterviewPanel({
             Voice follow-up
           </p>
           <p className="text-body-sm text-muted-foreground">
-            Turn {followUp.turnIndex} of {followUp.totalTurns}
+            {progressLabel ?? "Waiting for the interviewer"}
             {roomLabel ? ` · Room ${roomLabel}` : null}
           </p>
         </div>
@@ -97,18 +128,45 @@ export function VoiceInterviewPanel({
 
       <aside className="rounded-control border border-border bg-background px-4 py-3">
         <p className="text-body-sm font-semibold text-foreground">
-          Interviewer question
+          Interviewer
         </p>
         <p className="mt-2 text-body-md text-muted-foreground">
-          {followUp.prompt}
+          {interviewerText ??
+            (agentConnected
+              ? "The interviewer is about to ask the first question..."
+              : status === "connecting" || status === "error"
+                ? "Connecting to the voice room..."
+                : "Waiting for the interviewer to join. Make sure the voice agent is running (agent/README.md).")}
         </p>
-        <p className="mt-3 text-body-sm text-muted-foreground">
-          Mock response shape from the backend agent (real agent lives on
-          another branch). LiveKit handles mic + room audio.
-        </p>
+        {progress?.isComplete ? (
+          <p className="mt-3 text-body-sm text-muted-foreground">
+            That&apos;s the end of the follow-ups. You can end the session.
+          </p>
+        ) : null}
       </aside>
 
-      {status === "error" && errorMessage ? (
+      {devices.audioinput.length > 0 && status !== "completed" ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <DeviceSelect
+            kind="audioinput"
+            label="Microphone"
+            devices={devices.audioinput}
+            value={activeDevices.audioinput}
+            onChange={selectDevice}
+          />
+          {speakerSelectable && devices.audiooutput.length > 0 ? (
+            <DeviceSelect
+              kind="audiooutput"
+              label="Speaker"
+              devices={devices.audiooutput}
+              value={activeDevices.audiooutput}
+              onChange={selectDevice}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {errorMessage ? (
         <p className="text-body-sm text-destructive" role="alert">
           {errorMessage}
         </p>
