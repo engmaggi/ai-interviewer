@@ -43,6 +43,18 @@ export const questionsRepository = {
       select: candidateVisible,
     });
   },
+
+  /** Every published question of one domain (all topics). Same RLS rules as `list`. */
+  listDomain(
+    tx: Prisma.TransactionClient,
+    assessmentDomain: ListQuestionsQuery["assessmentDomain"],
+  ): Promise<QuestionRow[]> {
+    return tx.question.findMany({
+      where: { assessmentDomain, questionType: { not: "voice_followup_template" } },
+      orderBy: [{ questionId: "asc" }, { version: "desc" }],
+      select: candidateVisible,
+    });
+  },
     async findByQuestionId(
     tx: Prisma.TransactionClient,
     questionId: string,

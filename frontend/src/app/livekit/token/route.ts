@@ -10,6 +10,7 @@ type TokenRequestBody = {
     questionTitle?: string;
     questionPrompt?: string;
     solution?: string;
+    firstQuestion?: string;
   };
 };
 
@@ -42,7 +43,8 @@ export async function POST(request: Request) {
   const roomName =
     body.roomName?.trim() || `interview-${crypto.randomUUID().slice(0, 8)}`;
   const participantName =
-    body.participantName?.trim() || `candidate-${crypto.randomUUID().slice(0, 8)}`;
+    body.participantName?.trim() ||
+    `candidate-${crypto.randomUUID().slice(0, 8)}`;
 
   const interview = body.interview ?? {};
   const metadata = JSON.stringify({
@@ -50,6 +52,7 @@ export async function POST(request: Request) {
     questionTitle: clip(interview.questionTitle, 500),
     questionPrompt: clip(interview.questionPrompt, 4000),
     solution: clip(interview.solution, 8000),
+    firstQuestion: clip(interview.firstQuestion, 500),
   });
 
   const token = new AccessToken(apiKey, apiSecret, {

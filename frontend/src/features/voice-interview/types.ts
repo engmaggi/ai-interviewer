@@ -22,6 +22,18 @@ export type VoiceInterviewContext = {
   questionPrompt: string;
   /** The candidate's submitted code, if any. */
   solution?: string;
+  /** Follow-up from the code review; the interviewer asks it first. */
+  firstQuestion?: string;
+  /** Competency the question measures (e.g. "React"); used for grading. */
+  competency?: string;
+  /** Automated review of the submitted code, carried to the results page. */
+  codeReview?: { score: number; feedback: string };
+};
+
+/** One answered follow-up, as the voice agent publishes it. */
+export type InterviewAnswer = {
+  question: string;
+  answer: string;
 };
 
 /** Follow-up progress the agent publishes as participant attributes. */

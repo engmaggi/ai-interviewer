@@ -7,13 +7,17 @@ import { Loader2 } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import {
+  RESULTS_ROUTE,
+  saveAttemptEvidence,
+} from "@/features/assessment-results/lib/attempt-storage";
 
 import { usePendingInterview } from "../hooks/use-pending-interview";
 import { clearInterviewContext } from "../lib/interview-handoff";
+import { toAssessmentEvidence } from "../lib/to-assessment-evidence";
 import { VoiceInterviewPanel } from "./voice-interview-panel";
 
 const PLAYGROUND_ROUTE = "/assessments/playground";
-const AFTER_INTERVIEW_ROUTE = "/assessments";
 
 /** Voice interview page body: starts the interview for the solution just submitted. */
 export function VoiceInterviewScreen() {
@@ -57,9 +61,10 @@ export function VoiceInterviewScreen() {
       key={attempt}
       interview={interview}
       onRestart={() => setAttempt((current) => current + 1)}
-      onClose={() => {
+      onFinish={(transcript) => {
+        saveAttemptEvidence(toAssessmentEvidence(interview, transcript));
         clearInterviewContext();
-        router.push(AFTER_INTERVIEW_ROUTE);
+        router.push(RESULTS_ROUTE);
       }}
     />
   );

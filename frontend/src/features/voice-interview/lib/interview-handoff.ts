@@ -17,6 +17,9 @@ const contextSchema = z.object({
   questionTitle: z.string().min(1),
   questionPrompt: z.string(),
   solution: z.string().optional(),
+  firstQuestion: z.string().optional(),
+  competency: z.string().optional(),
+  codeReview: z.object({ score: z.number(), feedback: z.string() }).optional(),
 });
 
 export function saveInterviewContext(context: VoiceInterviewContext) {

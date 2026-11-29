@@ -60,6 +60,8 @@ LLM_MODEL = os.getenv("ORBIT_LLM_MODEL", "openai/gpt-oss-120b")
 STT_MODEL = os.getenv("ORBIT_STT_MODEL", "whisper-large-v3-turbo")
 TTS_MODEL = os.getenv("ORBIT_TTS_MODEL", "canopylabs/orpheus-v1-english")
 TTS_VOICE = os.getenv("ORBIT_TTS_VOICE", "hannah")
+# Text-stream topic the voice panel listens on for [{question, answer}, ...].
+TRANSCRIPT_TOPIC = "orbit.transcript"
 
 SYSTEM_PROMPT = """
 You are Orbit, a professional technical interviewer speaking with a candidate
@@ -199,9 +201,14 @@ def build_instructions(meta: dict) -> str:
 
 
 class InterviewAgent(Agent):
-    def __init__(self, instructions: str, ctx: JobContext) -> None:
+    def __init__(
+        self, instructions: str, ctx: JobContext, first_question: str | None = None
+    ) -> None:
         super().__init__(instructions=instructions)
         self._ctx = ctx
+        self._first_question = first_question
+        # Every answered follow-up, sent to the browser for grading.
+        self._turns: list[dict[str, str]] = []
         self._answers = 0
         self._finished = False
 
@@ -218,8 +225,25 @@ class InterviewAgent(Agent):
         except Exception:  # progress display only, never break the interview
             logger.exception("could not publish progress")
 
+    async def _publish_transcript(self) -> None:
+        # The browser grades the interview with the candidate's own session, so
+        # the agent never needs backend credentials. Sent after every answer, so
+        # ending the interview early still keeps what was said.
+        try:
+            await self._ctx.room.local_participant.send_text(
+                json.dumps(self._turns), topic=TRANSCRIPT_TOPIC
+            )
+        except Exception:  # grading falls back to code-only evidence
+            logger.exception("could not publish transcript")
+
     async def on_enter(self) -> None:
         await self._publish_progress(1)
+        if self._first_question:
+            # The code review already wrote a follow-up for this submission: ask it
+            # as is. No LLM call, so the first question starts playing sooner.
+            # say() adds it to the chat history, so later follow-ups build on it.
+            self.session.say(self._first_question)
+            return
         self.session.generate_reply(
             instructions=(
                 "Briefly greet the candidate in one sentence, then ask your "
@@ -244,6 +268,11 @@ class InterviewAgent(Agent):
         self._answers += 1
         # The last answer never reaches the chat history (StopResponse below), so log every one.
         logger.info("candidate answer %d: %s", self._answers, new_message.text_content)
+        if text.strip():
+            self._turns.append(
+                {"question": last_question or self._first_question or "", "answer": text.strip()}
+            )
+            await self._publish_transcript()
         if self._answers < MAX_FOLLOW_UPS:
             await self._publish_progress(self._answers + 1)
             return  # let the LLM ask the next follow-up (it sees the full history)
@@ -317,7 +346,11 @@ async def entrypoint(ctx: JobContext) -> None:
     # the room (and keeps the job alive) after saying goodbye.
     session.on("close", lambda _ev: ctx.shutdown(reason="interview finished"))
 
-    await session.start(agent=InterviewAgent(build_instructions(meta), ctx), room=ctx.room)
+    first_question = (meta.get("firstQuestion") or "").strip() or None
+    await session.start(
+        agent=InterviewAgent(build_instructions(meta), ctx, first_question),
+        room=ctx.room,
+    )
 
 
 if __name__ == "__main__":

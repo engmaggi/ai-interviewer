@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { PhoneOff } from "lucide-react";
+import { ArrowRight, PhoneOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -9,7 +9,7 @@ import { useAgentJoinTimeout } from "../hooks/use-agent-join-timeout";
 import { useElapsedSeconds } from "../hooks/use-elapsed-seconds";
 import { useLiveKitRoom } from "../hooks/use-livekit-room";
 import { isLiveStatus } from "../lib/status-copy";
-import type { VoiceInterviewContext } from "../types";
+import type { InterviewAnswer, VoiceInterviewContext } from "../types";
 import { AgentStatusAlert } from "./agent-status-alert";
 import { DiscussionCard } from "./discussion-card";
 import { InterviewerStage } from "./interviewer-stage";
@@ -18,7 +18,8 @@ import { SessionDetailsCard } from "./session-details-card";
 export type VoiceInterviewPanelProps = {
   /** Question and submitted code, passed to the voice agent. */
   interview: VoiceInterviewContext;
-  onClose?: () => void;
+  /** Interview ended (finished or stopped early), with every answer given. */
+  onFinish?: (transcript: InterviewAnswer[]) => void;
   /** Start over in a fresh room, so a new agent is dispatched. */
   onRestart?: () => void;
 };
@@ -26,7 +27,7 @@ export type VoiceInterviewPanelProps = {
 /** Figma "04 — AI Voice Interview": spoken follow-up on the submitted solution. */
 export function VoiceInterviewPanel({
   interview,
-  onClose,
+  onFinish,
   onRestart,
 }: VoiceInterviewPanelProps) {
   // A fresh room per session, so a new agent is dispatched every time.
@@ -51,9 +52,13 @@ export function VoiceInterviewPanel({
         ? "missing"
         : null;
 
-  async function handleEnd() {
+  // The agent said goodbye after the last follow-up.
+  const isFinished = Boolean(room.progress?.isComplete);
+
+  async function handleFinish() {
+    const transcript = room.transcript;
     await room.endSession();
-    onClose?.();
+    onFinish?.(transcript);
   }
 
   return (
@@ -112,16 +117,28 @@ export function VoiceInterviewPanel({
           onSelectDevice={room.selectDevice}
         />
 
-        <Button
-          type="button"
-          size="lg"
-          onClick={() => void handleEnd()}
-          disabled={room.status === "connecting"}
-          leadingIcon={<PhoneOff />}
-          className="w-full bg-destructive-soft text-destructive hover:bg-destructive/15 sm:col-span-2 lg:col-span-1 lg:self-start"
-        >
-          End interview
-        </Button>
+        {isFinished ? (
+          <Button
+            type="button"
+            size="lg"
+            onClick={() => void handleFinish()}
+            className="w-full sm:col-span-2 lg:col-span-1 lg:self-start"
+          >
+            See your results
+            <ArrowRight aria-hidden />
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="lg"
+            onClick={() => void handleFinish()}
+            disabled={room.status === "connecting"}
+            leadingIcon={<PhoneOff />}
+            className="w-full bg-destructive-soft text-destructive hover:bg-destructive/15 sm:col-span-2 lg:col-span-1 lg:self-start"
+          >
+            End interview
+          </Button>
+        )}
       </div>
     </section>
   );
