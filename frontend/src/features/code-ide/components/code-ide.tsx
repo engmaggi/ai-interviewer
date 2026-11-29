@@ -20,7 +20,7 @@ export type CodeIdeProps = {
   question: CodingQuestion;
   /** Props passed into the solution component inside the preview (e.g. sample items). */
   previewProps?: Record<string, unknown>;
-  onSubmit?: (files: Record<string, string>) => void;
+  onSubmit?: (files: Record<string, string>) => Promise<boolean | void> | void;
 };
 
 /** Browser IDE: prompt + Sandpack editor/preview/console for one coding question. */
@@ -76,32 +76,48 @@ function IdeActions({
   onSubmit,
 }: {
   onReset: () => void;
-  onSubmit?: (files: Record<string, string>) => void;
+  onSubmit?: (files: Record<string, string>) => Promise<boolean | void> | void;
 }) {
   const { sandpack } = useSandpack();
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit() {
+  async function handleSubmit() {
     const files: Record<string, string> = {};
+
     for (const [path, file] of Object.entries(sandpack.files)) {
       files[path] = file.code;
     }
 
-    onSubmit?.(files);
-    setSubmitted(true);
+    setSubmitting(true);
+    setSubmitted(false);
+
+    try {
+      const success = await onSubmit?.(files);
+      setSubmitted(success !== false);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function handleReset() {
+    setSubmitted(false);
+    onReset();
   }
 
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3">
-      <Button type="button" variant="outline" onClick={onReset}>
+      <Button type="button" variant="outline" onClick={handleReset}>
         Reset
       </Button>
-      <Button type="button" onClick={handleSubmit}>
-        Submit solution
+
+      <Button type="button" onClick={handleSubmit} disabled={submitting}>
+        {submitting ? "Submitting..." : "Submit solution"}
       </Button>
+
       {submitted && (
         <p className="text-body-sm text-success">
-          Solution captured locally (playground — no server submit yet).
+          Submitted for AI assessment.
         </p>
       )}
     </div>
