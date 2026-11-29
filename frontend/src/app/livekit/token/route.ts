@@ -1,4 +1,8 @@
-import { AccessToken } from "livekit-server-sdk";
+import {
+  AccessToken,
+  RoomAgentDispatch,
+  RoomConfiguration,
+} from "livekit-server-sdk";
 import { NextResponse } from "next/server";
 
 type TokenRequestBody = {
@@ -11,6 +15,8 @@ type TokenRequestBody = {
     questionPrompt?: string;
     solution?: string;
     firstQuestion?: string;
+    /** The attempt the agent stores the spoken answers on. */
+    attemptId?: string;
   };
 };
 
@@ -53,6 +59,7 @@ export async function POST(request: Request) {
     questionPrompt: clip(interview.questionPrompt, 4000),
     solution: clip(interview.solution, 8000),
     firstQuestion: clip(interview.firstQuestion, 500),
+    attemptId: clip(interview.attemptId, 64),
   });
 
   const token = new AccessToken(apiKey, apiSecret, {
@@ -68,6 +75,17 @@ export async function POST(request: Request) {
     canPublish: true,
     canSubscribe: true,
     canPublishData: true,
+  });
+
+  // Explicit dispatch: only the agent with this name joins. Production uses the
+  // deployed "orbit-interviewer"; set LIVEKIT_AGENT_NAME=orbit-interviewer-dev in
+  // .env.local to talk to a local `python agent.py dev` instead.
+  token.roomConfig = new RoomConfiguration({
+    agents: [
+      new RoomAgentDispatch({
+        agentName: process.env.LIVEKIT_AGENT_NAME || "orbit-interviewer",
+      }),
+    ],
   });
 
   const participantToken = await token.toJwt();

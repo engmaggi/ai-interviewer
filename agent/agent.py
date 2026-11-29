@@ -60,8 +60,14 @@ LLM_MODEL = os.getenv("ORBIT_LLM_MODEL", "openai/gpt-oss-120b")
 STT_MODEL = os.getenv("ORBIT_STT_MODEL", "whisper-large-v3-turbo")
 TTS_MODEL = os.getenv("ORBIT_TTS_MODEL", "canopylabs/orpheus-v1-english")
 TTS_VOICE = os.getenv("ORBIT_TTS_VOICE", "hannah")
-# Text-stream topic the voice panel listens on for [{question, answer}, ...].
-TRANSCRIPT_TOPIC = "orbit.transcript"
+# Explicit dispatch: the frontend's room token names the agent to send. The
+# deployed agent is "orbit-interviewer"; run a local one as "orbit-interviewer-dev"
+# so the two never compete for the same interview.
+AGENT_NAME = os.getenv("ORBIT_AGENT_NAME", "orbit-interviewer")
+# Where the agent stores each interview's answers (the backend grades from them).
+# The secret must match AGENT_API_SECRET on that backend.
+ORBIT_API_URL = os.getenv("ORBIT_API_URL", "").rstrip("/")
+ORBIT_AGENT_SECRET = os.getenv("ORBIT_AGENT_SECRET", "")
 
 SYSTEM_PROMPT = """
 You are Orbit, a professional technical interviewer speaking with a candidate
@@ -202,12 +208,17 @@ def build_instructions(meta: dict) -> str:
 
 class InterviewAgent(Agent):
     def __init__(
-        self, instructions: str, ctx: JobContext, first_question: str | None = None
+        self,
+        instructions: str,
+        ctx: JobContext,
+        first_question: str | None = None,
+        attempt_id: str | None = None,
     ) -> None:
         super().__init__(instructions=instructions)
         self._ctx = ctx
         self._first_question = first_question
-        # Every answered follow-up, sent to the browser for grading.
+        self._attempt_id = attempt_id
+        # Every answered follow-up, stored on the attempt for grading.
         self._turns: list[dict[str, str]] = []
         self._answers = 0
         self._finished = False
@@ -225,16 +236,27 @@ class InterviewAgent(Agent):
         except Exception:  # progress display only, never break the interview
             logger.exception("could not publish progress")
 
-    async def _publish_transcript(self) -> None:
-        # The browser grades the interview with the candidate's own session, so
-        # the agent never needs backend credentials. Sent after every answer, so
-        # ending the interview early still keeps what was said.
+    async def _save_transcript(self) -> None:
+        # The agent heard the answers, so it reports them to the backend directly
+        # (the browser never carries them, so they can't be edited before grading).
+        # Sent after every answer: ending the interview early keeps what was said.
+        if not (self._attempt_id and ORBIT_API_URL and ORBIT_AGENT_SECRET):
+            logger.warning("transcript not saved: attempt id, ORBIT_API_URL or ORBIT_AGENT_SECRET missing")
+            return
+        url = f"{ORBIT_API_URL}/api/agent/attempts/{self._attempt_id}/transcript"
         try:
-            await self._ctx.room.local_participant.send_text(
-                json.dumps(self._turns), topic=TRANSCRIPT_TOPIC
-            )
+            async with aiohttp.ClientSession() as http:
+                async with http.post(
+                    url,
+                    json={"turns": self._turns},
+                    headers={"Authorization": f"Bearer {ORBIT_AGENT_SECRET}"},
+                    timeout=aiohttp.ClientTimeout(total=10),
+                ) as resp:
+                    if resp.status >= 400:
+                        body = (await resp.text(errors="replace"))[:300]
+                        logger.error("transcript save failed (HTTP %s): %s", resp.status, body)
         except Exception:  # grading falls back to code-only evidence
-            logger.exception("could not publish transcript")
+            logger.exception("could not save transcript")
 
     async def on_enter(self) -> None:
         await self._publish_progress(1)
@@ -272,7 +294,7 @@ class InterviewAgent(Agent):
             self._turns.append(
                 {"question": last_question or self._first_question or "", "answer": text.strip()}
             )
-            await self._publish_transcript()
+            await self._save_transcript()
         if self._answers < MAX_FOLLOW_UPS:
             await self._publish_progress(self._answers + 1)
             return  # let the LLM ask the next follow-up (it sees the full history)
@@ -312,7 +334,7 @@ def prewarm(proc: JobProcess) -> None:
 server.setup_fnc = prewarm
 
 
-@server.rtc_session()
+@server.rtc_session(agent_name=AGENT_NAME)
 async def entrypoint(ctx: JobContext) -> None:
     await ctx.connect()
     participant = await ctx.wait_for_participant()
@@ -347,8 +369,9 @@ async def entrypoint(ctx: JobContext) -> None:
     session.on("close", lambda _ev: ctx.shutdown(reason="interview finished"))
 
     first_question = (meta.get("firstQuestion") or "").strip() or None
+    attempt_id = (meta.get("attemptId") or "").strip() or None
     await session.start(
-        agent=InterviewAgent(build_instructions(meta), ctx, first_question),
+        agent=InterviewAgent(build_instructions(meta), ctx, first_question, attempt_id),
         room=ctx.room,
     )
 

@@ -7,14 +7,10 @@ import { Loader2 } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import {
-  RESULTS_ROUTE,
-  saveAttemptEvidence,
-} from "@/features/assessment-results/lib/attempt-storage";
+import { resultsHref } from "@/features/assessment-results/routes";
 
 import { usePendingInterview } from "../hooks/use-pending-interview";
 import { clearInterviewContext } from "../lib/interview-handoff";
-import { toAssessmentEvidence } from "../lib/to-assessment-evidence";
 import { VoiceInterviewPanel } from "./voice-interview-panel";
 
 const PLAYGROUND_ROUTE = "/assessments/playground";
@@ -61,10 +57,14 @@ export function VoiceInterviewScreen() {
       key={attempt}
       interview={interview}
       onRestart={() => setAttempt((current) => current + 1)}
-      onFinish={(transcript) => {
-        saveAttemptEvidence(toAssessmentEvidence(interview, transcript));
+      onFinish={() => {
         clearInterviewContext();
-        router.push(RESULTS_ROUTE);
+        // The attempt (code review + the agent's transcript) is graded there.
+        router.push(
+          interview.attemptId
+            ? resultsHref(interview.attemptId)
+            : PLAYGROUND_ROUTE,
+        );
       }}
     />
   );

@@ -19,7 +19,6 @@ import {
 import { fetchLiveKitToken } from "../lib/fetch-livekit-token";
 import type {
   AgentPresence,
-  InterviewAnswer,
   FollowUpProgress,
   VoiceInterviewContext,
   VoiceInterviewStatus,
@@ -51,22 +50,6 @@ function readProgress(
     totalTurns,
     isComplete: attributes["orbit.done"] === "true",
   };
-}
-
-/** Text-stream topic of the agent's transcript (TRANSCRIPT_TOPIC in agent/agent.py). */
-const TRANSCRIPT_TOPIC = "orbit.transcript";
-
-function parseTranscript(raw: string): InterviewAnswer[] | null {
-  try {
-    const value: unknown = JSON.parse(raw);
-    if (!Array.isArray(value)) return null;
-    return value.filter(
-      (turn): turn is InterviewAnswer =>
-        typeof turn?.question === "string" && typeof turn?.answer === "string",
-    );
-  } catch {
-    return null;
-  }
 }
 
 export function useLiveKitRoom({
@@ -116,8 +99,6 @@ export function useLiveKitRoom({
   const [questionsByTurn, setQuestionsByTurn] = useState<
     Record<number, string>
   >({});
-  /** Answered follow-ups, for grading. Kept even if the interview ends early. */
-  const [transcript, setTranscript] = useState<InterviewAnswer[]>([]);
 
   /** LiveKit swaps the underlying track on device switch, so re-read it after changes. */
   const syncMicTrack = useCallback((room: Room) => {
@@ -162,7 +143,6 @@ export function useLiveKitRoom({
     if (room) {
       room.removeAllListeners();
       room.unregisterTextStreamHandler("lk.transcription");
-      room.unregisterTextStreamHandler(TRANSCRIPT_TOPIC);
       await room.disconnect();
     }
   }, []);
@@ -178,7 +158,6 @@ export function useLiveKitRoom({
     setInterviewerText(null);
     setProgress(null);
     setQuestionsByTurn({});
-    setTranscript([]);
     interviewDoneRef.current = false;
     turnRef.current = 0;
 
@@ -273,12 +252,6 @@ export function useLiveKitRoom({
         } else {
           setAgentPresence("left");
         }
-      });
-
-      // After each answer the agent sends every {question, answer} so far.
-      room.registerTextStreamHandler(TRANSCRIPT_TOPIC, async (reader) => {
-        const next = parseTranscript(await reader.readAll());
-        if (next) setTranscript(next);
       });
 
       // The agent streams what it says as text, so the question is also shown on screen.
@@ -429,7 +402,6 @@ export function useLiveKitRoom({
     agentAudioTrack,
     micAudioTrack,
     questionsByTurn,
-    transcript,
     selectDevice,
     toggleMute,
     endSession,

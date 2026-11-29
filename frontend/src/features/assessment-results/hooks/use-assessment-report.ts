@@ -1,52 +1,23 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { evaluateAssessment } from "../api";
-import {
-  parseStoredAttempt,
-  readStoredAttempt,
-  saveAttemptReport,
-} from "../lib/attempt-storage";
-
-function subscribe(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  return () => window.removeEventListener("storage", onChange);
-}
+import { evaluateAttempt } from "../api";
 
 /**
- * The latest attempt's report. Grades the attempt once (then reads it from
- * storage), so refreshing the results page does not call the AI again.
+ * The attempt's report. The first visit grades it (a few seconds); after that
+ * the backend returns the stored report, so a refresh never grades again.
  */
-export function useAssessmentReport() {
-  const raw = useSyncExternalStore(
-    subscribe,
-    readStoredAttempt,
-    () => undefined,
-  );
-  const attempt = useMemo(
-    () => (raw === undefined ? null : parseStoredAttempt(raw)),
-    [raw],
-  );
-
+export function useAssessmentReport(attemptId: string) {
   const evaluation = useQuery({
-    queryKey: ["assessment-report", attempt?.id],
-    queryFn: async () => {
-      const report = await evaluateAssessment(attempt!.evidence);
-      saveAttemptReport(attempt!, report);
-      return report;
-    },
-    enabled: Boolean(attempt && !attempt.report),
+    queryKey: ["assessment-report", attemptId],
+    queryFn: () => evaluateAttempt(attemptId),
     staleTime: Infinity,
     retry: false,
   });
 
   return {
-    /** False until sessionStorage has been read (server render / hydration). */
-    ready: raw !== undefined,
-    attempt,
-    report: attempt?.report ?? evaluation.data ?? null,
+    report: evaluation.data ?? null,
     isEvaluating: evaluation.isFetching,
     error: evaluation.error,
     retry: () => void evaluation.refetch(),

@@ -9,7 +9,7 @@ import { useAgentJoinTimeout } from "../hooks/use-agent-join-timeout";
 import { useElapsedSeconds } from "../hooks/use-elapsed-seconds";
 import { useLiveKitRoom } from "../hooks/use-livekit-room";
 import { isLiveStatus } from "../lib/status-copy";
-import type { InterviewAnswer, VoiceInterviewContext } from "../types";
+import type { VoiceInterviewContext } from "../types";
 import { AgentStatusAlert } from "./agent-status-alert";
 import { DiscussionCard } from "./discussion-card";
 import { InterviewerStage } from "./interviewer-stage";
@@ -18,8 +18,8 @@ import { SessionDetailsCard } from "./session-details-card";
 export type VoiceInterviewPanelProps = {
   /** Question and submitted code, passed to the voice agent. */
   interview: VoiceInterviewContext;
-  /** Interview ended (finished or stopped early), with every answer given. */
-  onFinish?: (transcript: InterviewAnswer[]) => void;
+  /** Interview ended (finished or stopped early). The agent has stored the answers. */
+  onFinish?: () => void;
   /** Start over in a fresh room, so a new agent is dispatched. */
   onRestart?: () => void;
 };
@@ -56,9 +56,8 @@ export function VoiceInterviewPanel({
   const isFinished = Boolean(room.progress?.isComplete);
 
   async function handleFinish() {
-    const transcript = room.transcript;
     await room.endSession();
-    onFinish?.(transcript);
+    onFinish?.();
   }
 
   return (

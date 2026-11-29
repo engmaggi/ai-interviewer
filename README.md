@@ -19,7 +19,19 @@ Browser ──► Frontend :3000 ──(/api/* rewrite)──► Backend :3001 �
 
 The interview flow: pick a challenge (`/practice` or `/assessments/playground`) → Submit →
 AI code review → voice interview (`/assessments/voice-interview`) → results
-(`/assessments/results`).
+(`/assessments/results/<attemptId>`).
+
+Every submission is an **attempt** stored in `assessment_attempts` (Supabase). The server
+is its only writer, so nothing a candidate edits in the browser reaches the grade:
+
+| Step | Who writes it | Endpoint |
+| --- | --- | --- |
+| Code + AI code review (creates the attempt) | backend | `POST /api/assessments/submit` → returns `attemptId` |
+| Spoken answers | the voice agent (shared secret) | `POST /api/agent/attempts/{id}/transcript` |
+| Level + report (graded once, then stored) | backend | `POST /api/assessments/evaluate` |
+
+Interview (official) questions are picked for the candidate's latest **assessed** level,
+or their registration target before their first graded interview.
 
 ---
 
@@ -131,8 +143,15 @@ Open <http://localhost:3000> and sign in.
 ## 4. Voice agent
 
 The agent is **deployed on LiveKit Cloud** (agent `CA_KkbfctjTt4T6`, region `us-east`, the
-closest to Groq's servers). It joins every interview room on its own, so for normal
-development **you don't run anything** — just have the frontend's LiveKit keys set.
+closest to Groq's servers) under the dispatch name **`orbit-interviewer`**. The frontend's
+room token names the agent to send (`LIVEKIT_AGENT_NAME`), so:
+
+| `LIVEKIT_AGENT_NAME` in the frontend | Who runs the interview | It stores answers on |
+| --- | --- | --- |
+| `orbit-interviewer` (default, deployed site) | the LiveKit Cloud agent | the Render backend |
+| `orbit-interviewer-dev` (your `.env.local`) | your `python agent.py dev` (§4.3) | your local backend |
+
+The two never compete for the same interview.
 
 ### 4.1 One-time CLI setup
 
@@ -153,8 +172,9 @@ lk project add orbit --url <LIVEKIT_URL> --api-key <LIVEKIT_API_KEY> --api-secre
 | `lk agent update-secrets --secrets-file .env.agent` | Change the agent's secrets (restarts it) |
 | `lk agent versions` / `lk agent rollback` | List versions / go back to a previous one |
 
-`agent/.env.agent` (git-ignored) holds only `GROQ_API_KEY` and any `ORBIT_*` overrides.
-Never put `LIVEKIT_*` in it — LiveKit Cloud injects those.
+`agent/.env.agent` (git-ignored) holds the deployed agent's secrets: `GROQ_API_KEY`,
+`ORBIT_API_URL` (the Render backend) and `ORBIT_AGENT_SECRET` (= `AGENT_API_SECRET` on
+Render). Never put `LIVEKIT_*` in it — LiveKit Cloud injects those.
 
 ### 4.3 Running the agent locally (only when changing agent code)
 
@@ -163,14 +183,15 @@ cd agent
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env.local     # LiveKit keys (same project as the frontend) + GROQ_API_KEY
+copy .env.example .env.local     # LiveKit keys + GROQ_API_KEY + ORBIT_* (see below)
 python agent.py dev
 ```
 
-While the deployed agent is running, LiveKit can send an interview to **either** agent. To
-be sure you are testing your local code, deploy it (`lk agent deploy`) instead, or watch
-which agent picks up the job in `lk agent logs`. **Stop the local agent (`Ctrl+C`) when you
-are done** — see the TTS quota below.
+`agent/.env.local` needs `ORBIT_AGENT_NAME=orbit-interviewer-dev`,
+`ORBIT_API_URL=http://localhost:3001` and `ORBIT_AGENT_SECRET` (= `AGENT_API_SECRET` in
+`backend/.env.local`); `frontend/.env.local` needs `LIVEKIT_AGENT_NAME=orbit-interviewer-dev`.
+With the local backend, run the local agent: the deployed one stores answers on Render,
+which can't see your machine. **Stop it (`Ctrl+C`) when you are done** — see the TTS quota below.
 
 More detail: [`agent/README.md`](./agent/README.md).
 
@@ -178,7 +199,8 @@ More detail: [`agent/README.md`](./agent/README.md).
 
 ## 5. Try the full flow
 
-1. Backend (§2) and frontend (§3) running; the deployed agent running (`lk agent status`).
+1. Backend (§2) and frontend (§3) running, and the agent that matches `LIVEKIT_AGENT_NAME`:
+   your local `python agent.py dev` (§4.3), or the deployed one (`lk agent status`).
 2. Sign in at <http://localhost:3000>.
 3. Open **Practice** (sidebar) or **Assessments → Open code IDE playground**, pick a challenge,
    write a solution, **Submit**.
@@ -200,6 +222,9 @@ More detail: [`agent/README.md`](./agent/README.md).
 | Interviewer goes silent mid-sentence | Groq TTS daily quota (~3,600 tokens ≈ 7 interviews) is used up; the agent log shows `Groq TTS failed (HTTP 429) … per day`. |
 | `lk : The term 'lk' is not recognized` | The CLI folder is not on `PATH` (§1). |
 | `lk … authentication failed: 400` | The CLI has no project configured — run §4.1. |
+| Results show only the code score, no interview score | The agent couldn't store the answers. Its log shows `transcript save failed` (wrong `ORBIT_AGENT_SECRET`/`ORBIT_API_URL`) or `transcript not saved` (missing settings). |
+| `Invalid agent credentials` (401) in the agent log | `ORBIT_AGENT_SECRET` ≠ the backend's `AGENT_API_SECRET`. |
+| 500 right after pulling a new migration | Run `npm run db:migrate` and `npm run db:generate` in `backend/`, then **restart** the backend (a running server keeps the old Prisma client). |
 | A new frontend says "Another next dev server is already running" | Stop the old one (`taskkill /PID <pid> /F`, the PID is in the message). |
 
 ---
@@ -208,7 +233,14 @@ More detail: [`agent/README.md`](./agent/README.md).
 
 - **Vercel (frontend):** Root Directory `frontend`. Set `BACKEND_URL` (the Render API) and the
   LiveKit and Supabase variables.
-- **Render (backend):** Root Directory `backend`. Set `GROQ_API_KEY` and the Supabase variables.
-  Do **not** set `ALLOWED_ORIGINS` to `localhost`.
+- **Render (backend):** Root Directory `backend`. Set `GROQ_API_KEY`, `AGENT_API_SECRET` and
+  the Supabase variables. Do **not** set `ALLOWED_ORIGINS` to `localhost`.
 - **LiveKit Cloud (agent):** `cd agent` then `lk agent deploy` (§4.2). The agent is not hosted
   on Render: it's a long-running worker with no inbound HTTP, which Render's free tier puts to sleep.
+- **Database:** new migrations in `backend/prisma/migrations/` are applied with
+  `npm run db:migrate` (never `prisma migrate dev` / `db push`; see `backend/docs/ARCHITECTURE.md` §11).
+
+**Order when a change spans the three** (as the attempts feature does): database migration →
+backend on Render (with `AGENT_API_SECRET`) → agent (`lk agent update-secrets --secrets-file
+.env.agent`, then `lk agent deploy`) → frontend on Vercel. The agent's new name
+(`orbit-interviewer`) only receives rooms from a frontend that sends it.

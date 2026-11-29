@@ -6,6 +6,7 @@ import { ArrowRight, Loader2, RotateCcw } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { ApiError } from "@/lib/api/client";
 import type { TargetSeniority } from "@/lib/constants/user";
 
 import { useAssessmentReport } from "../hooks/use-assessment-report";
@@ -38,12 +39,19 @@ function StatusCard({
  * Figma "05 — Assessment Results" (+ Orbit Responsive mobile/tablet).
  * UI states: Evaluating · Ready · Evidence unavailable (+ error).
  */
-export function ResultsScreen({ target }: { target: TargetSeniority }) {
-  const { ready, attempt, report, isEvaluating, error, retry } =
-    useAssessmentReport();
+export function ResultsScreen({
+  attemptId,
+  target,
+}: {
+  attemptId: string;
+  target: TargetSeniority;
+}) {
+  const { report, isEvaluating, error, retry } = useAssessmentReport(attemptId);
+  // The attempt doesn't exist, or belongs to someone else (RLS hides it).
+  const notFound = error instanceof ApiError && error.status === 404;
 
   let body: React.ReactNode;
-  if (!ready || (isEvaluating && !report)) {
+  if (isEvaluating && !report) {
     body = (
       <Card
         padding="none"
@@ -58,11 +66,11 @@ export function ResultsScreen({ target }: { target: TargetSeniority }) {
         </CardDescription>
       </Card>
     );
-  } else if (!attempt) {
+  } else if (notFound) {
     body = (
       <StatusCard
         title="Evidence unavailable"
-        description="There is no finished assessment in this session yet. Complete a coding challenge and its AI interview to see your results."
+        description="This assessment doesn't exist or isn't yours. Complete a coding challenge and its AI interview to see your results."
       >
         <Link
           href={PLAYGROUND_ROUTE}

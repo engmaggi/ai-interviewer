@@ -41,15 +41,17 @@ export function codingChallengesQueryOptions(domain: ChallengeDomain) {
   });
 }
 
-/** Sends the candidate's code for AI review. Throws `ApiError` on failure. */
+/**
+ * Sends the candidate's code for AI review and starts an attempt. The backend
+ * reads the question from the bank, so only its id is sent.
+ * Throws `ApiError` on failure.
+ */
 export function submitCodingAssessment(
-  question: Pick<CodingQuestion, "questionId" | "title" | "prompt">,
+  questionId: string,
   candidateCode: string,
 ) {
   return api.post<CodingAssessmentResult>("/api/assessments/submit", {
-    questionId: question.questionId,
-    title: question.title,
-    prompt: question.prompt,
+    questionId,
     candidateCode,
   });
 }

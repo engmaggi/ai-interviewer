@@ -30,15 +30,17 @@ export function useStartVoiceInterview() {
     setReviewing(true);
     setError("");
     try {
-      const review = await submitCodingAssessment(question, candidateCode);
+      const review = await submitCodingAssessment(
+        question.questionId,
+        candidateCode,
+      );
       saveInterviewContext({
         questionId: question.questionId,
         questionTitle: question.title,
         questionPrompt: question.prompt,
-        competency: question.competency.name,
         solution: candidateCode,
         firstQuestion: review.followUp || undefined,
-        codeReview: { score: review.score, feedback: review.feedback },
+        attemptId: review.attemptId,
       });
       router.push(VOICE_INTERVIEW_ROUTE);
       return true;
