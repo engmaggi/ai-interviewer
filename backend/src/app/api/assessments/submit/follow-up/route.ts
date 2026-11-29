@@ -48,10 +48,9 @@ ${input.candidateAnswer}
 Evaluate the answer and return the requested JSON.
 `;
 
-  const reply = await aiService.generateReply(
-    systemPrompt,
-    conversation,
-  );
+  const reply = await aiService.generateReply(systemPrompt, [
+    { role: "user", content: conversation },
+  ]);
 
   let result: {
     score: number;

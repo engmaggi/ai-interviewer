@@ -1,6 +1,7 @@
 import {
   ClipboardCheck,
   CircleUserRound,
+  Dumbbell,
   LayoutDashboard,
   MessageSquare,
   Search,
@@ -14,6 +15,7 @@ import type { NavIconName } from "@/config/navigation";
 const navIcons: Record<NavIconName, LucideIcon> = {
   overview: LayoutDashboard,
   assessments: ClipboardCheck,
+  practice: Dumbbell,
   interview: MessageSquare,
   skills: CircleUserRound,
   learning: TrendingUp,

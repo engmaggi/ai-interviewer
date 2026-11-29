@@ -7,25 +7,49 @@ import {
   SandpackLayout,
   SandpackPreview,
   SandpackProvider,
+  SandpackTests,
   useSandpack,
 } from "@codesandbox/sandpack-react";
 
 import { Button } from "@/components/ui/button";
 
-import { toSandpackFiles } from "../lib/to-sandpack-files";
+import {
+  buildSubmission,
+  getSandboxSetup,
+  type SandboxSetup,
+} from "../lib/sandbox-setup";
 import type { CodingQuestion } from "../types";
 import { QuestionPrompt } from "./question-prompt";
 
 export type CodeIdeProps = {
   question: CodingQuestion;
-  /** Props passed into the solution component inside the preview (e.g. sample items). */
-  previewProps?: Record<string, unknown>;
-  onSubmit?: (files: Record<string, string>) => Promise<boolean | void> | void;
+  /**
+   * Receives the submitted code: the candidate's files (helper files such as
+   * the playground are left out) plus any provided files, labelled.
+   */
+  onSubmit?: SubmitHandler;
+  /** Shown after a successful submit. */
+  submittedMessage?: string;
 };
 
-/** Browser IDE: prompt + Sandpack editor/preview/console for one coding question. */
-export function CodeIde({ question, previewProps, onSubmit }: CodeIdeProps) {
-  const files = toSandpackFiles(question, { previewProps });
+type SubmitHandler = (
+  submission: string,
+  files: Record<string, string>,
+) => Promise<boolean | void> | void;
+
+const EDITOR_HEIGHT = 420;
+
+/**
+ * Browser IDE: prompt + Sandpack editor for one coding question. The output
+ * panel depends on the question: a live preview (React, HTML/CSS), a console
+ * (plain JS/TS functions) or Jest results (testing questions).
+ */
+export function CodeIde({
+  question,
+  onSubmit,
+  submittedMessage = "Solution submitted — opening your AI interview…",
+}: CodeIdeProps) {
+  const setup = getSandboxSetup(question);
   const [resetKey, setResetKey] = useState(0);
 
   return (
@@ -34,9 +58,12 @@ export function CodeIde({ question, previewProps, onSubmit }: CodeIdeProps) {
 
       <SandpackProvider
         key={resetKey}
-        template="react"
+        template={setup.template}
         theme="light"
-        files={files}
+        files={setup.files}
+        customSetup={
+          setup.dependencies ? { dependencies: setup.dependencies } : undefined
+        }
         options={{
           autorun: true,
           recompileMode: "delayed",
@@ -46,23 +73,24 @@ export function CodeIde({ question, previewProps, onSubmit }: CodeIdeProps) {
         <div className="overflow-hidden rounded-control border border-border">
           <SandpackLayout>
             <SandpackCodeEditor
+              showTabs
               showLineNumbers
               showInlineErrors
-              style={{ height: 420 }}
+              style={{ height: EDITOR_HEIGHT }}
             />
-            <SandpackPreview
-              showOpenInCodeSandbox={false}
-              showRefreshButton
-              style={{ height: 420 }}
-            />
+            <OutputPanel output={setup.output} />
           </SandpackLayout>
         </div>
 
-        <div className="mt-3 overflow-hidden rounded-control border border-border bg-card">
-          <SandpackConsole style={{ height: 140 }} />
-        </div>
+        {setup.output === "preview" ? (
+          <div className="mt-3 overflow-hidden rounded-control border border-border bg-card">
+            <SandpackConsole style={{ height: 140 }} />
+          </div>
+        ) : null}
 
         <IdeActions
+          setup={setup}
+          submittedMessage={submittedMessage}
           onReset={() => setResetKey((key) => key + 1)}
           onSubmit={onSubmit}
         />
@@ -71,12 +99,49 @@ export function CodeIde({ question, previewProps, onSubmit }: CodeIdeProps) {
   );
 }
 
+function OutputPanel({ output }: { output: SandboxSetup["output"] }) {
+  if (output === "preview") {
+    return (
+      <SandpackPreview
+        showOpenInCodeSandbox={false}
+        showRefreshButton
+        style={{ height: EDITOR_HEIGHT }}
+      />
+    );
+  }
+
+  if (output === "tests") {
+    return (
+      <SandpackTests
+        watchMode
+        showVerboseButton
+        showWatchButton
+        style={{ height: EDITOR_HEIGHT }}
+      />
+    );
+  }
+
+  // No UI to preview: run the code in a hidden client and show its output.
+  return (
+    <SandpackConsole
+      standalone
+      showSyntaxError
+      showRestartButton
+      style={{ height: EDITOR_HEIGHT }}
+    />
+  );
+}
+
 function IdeActions({
+  setup,
+  submittedMessage,
   onReset,
   onSubmit,
 }: {
+  setup: SandboxSetup;
+  submittedMessage: string;
   onReset: () => void;
-  onSubmit?: (files: Record<string, string>) => Promise<boolean | void> | void;
+  onSubmit?: SubmitHandler;
 }) {
   const { sandpack } = useSandpack();
   const [submitted, setSubmitted] = useState(false);
@@ -93,7 +158,7 @@ function IdeActions({
     setSubmitted(false);
 
     try {
-      const success = await onSubmit?.(files);
+      const success = await onSubmit?.(buildSubmission(setup, files), files);
       setSubmitted(success !== false);
     } finally {
       setSubmitting(false);
@@ -116,8 +181,8 @@ function IdeActions({
       </Button>
 
       {submitted && (
-        <p className="text-body-sm text-success">
-          Submitted for AI assessment.
+        <p className="text-body-sm text-success" role="status">
+          {submittedMessage}
         </p>
       )}
     </div>

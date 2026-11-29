@@ -1,199 +1,89 @@
-
 "use client";
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Loader2 } from "lucide-react";
 
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { codingChallengesQueryOptions } from "@/features/code-ide/api";
+import { ChallengePicker } from "@/features/code-ide/components/challenge-picker";
 import { CodeIdeLazy } from "@/features/code-ide/components/code-ide-lazy";
-import {
-  PLAYGROUND_ITEMS,
-  PLAYGROUND_QUESTION,
-} from "@/features/code-ide/lib/playground-fixture";
+import { useStartVoiceInterview } from "@/features/voice-interview/hooks/use-start-voice-interview";
 
-type AssessmentResult = {
-  questionId: string;
-  score: number;
-  feedback: string;
-  followUp: string;
-};
+/**
+ * Coding challenge from the question bank (`GET /api/questions`).
+ * Submit → AI code review → on success, the voice interview asks its follow-up.
+ */
+export default function AssessmentsPlaygroundPage() {
+  // The interview assessment uses official questions; practice has its own page.
+  const challenges = useQuery(codingChallengesQueryOptions("official"));
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { submit, reviewing, error, clearError } = useStartVoiceInterview();
 
-type FollowUpResult = {
-  questionId: string;
-  score: number;
-  feedback: string;
-};
+  const questions = challenges.data ?? [];
+  const question =
+    questions.find((item) => item.questionId === selectedId) ?? questions[0];
 
-async function readApiResponse<T>(response: Response): Promise<T> {
-  const body = await response.json();
-
-  if (!response.ok) {
-    throw new Error(
-      typeof body?.error?.message === "string"
-        ? body.error.message
-        : "Assessment submission failed.",
+  if (challenges.isPending) {
+    return (
+      <div
+        className="flex items-center justify-center gap-2 py-16 text-body-sm text-muted-foreground"
+        role="status"
+      >
+        <Loader2 className="size-4 animate-spin" aria-hidden />
+        Loading coding challenge…
+      </div>
     );
   }
 
-  return body.data as T;
-}
-
-export default function AssessmentsPlaygroundPage() {
-  const [result, setResult] = useState<AssessmentResult | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  const [followUpAnswer, setFollowUpAnswer] = useState("");
-  const [followUpResult, setFollowUpResult] =
-    useState<FollowUpResult | null>(null);
-  const [followUpLoading, setFollowUpLoading] = useState(false);
-  const [followUpError, setFollowUpError] = useState("");
-
-  async function submitSolution(files: Record<string, string>) {
-    const candidateCode = files["/Solution.js"];
-
-    if (!candidateCode?.trim()) {
-      setError("No solution code found. Please enter your code and submit again.");
-      return;
-    }
-
-    setLoading(true);
-    setError("");
-    setResult(null);
-    setFollowUpAnswer("");
-    setFollowUpResult(null);
-    setFollowUpError("");
-
-    try {
-      const response = await fetch("/api/assessments/submit", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          questionId: PLAYGROUND_QUESTION.questionId,
-          title: PLAYGROUND_QUESTION.title,
-          prompt: PLAYGROUND_QUESTION.prompt,
-          candidateCode,
-        }),
-      });
-
-      const data = await readApiResponse<AssessmentResult>(response);
-      setResult(data);
-      return true;
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not submit your solution.",
-      );
-      return false;
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function submitFollowUp() {
-    if (!result || !followUpAnswer.trim()) {
-      setFollowUpError("Please enter your answer first.");
-      return;
-    }
-
-    setFollowUpLoading(true);
-    setFollowUpError("");
-    setFollowUpResult(null);
-
-    try {
-      const response = await fetch("/api/assessments/follow-up", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          questionId: result.questionId,
-          followUpQuestion: result.followUp,
-          candidateAnswer: followUpAnswer,
-        }),
-      });
-
-      const data = await readApiResponse<FollowUpResult>(response);
-      setFollowUpResult(data);
-    } catch (err) {
-      setFollowUpError(
-        err instanceof Error ? err.message : "Could not assess your answer.",
-      );
-    } finally {
-      setFollowUpLoading(false);
-    }
+  if (challenges.isError || !question) {
+    return (
+      <Alert className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <p>
+          {challenges.isError
+            ? challenges.error.message
+            : "No coding challenges are published yet."}
+        </p>
+        {challenges.isError ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void challenges.refetch()}
+            className="w-full sm:w-auto"
+          >
+            Try again
+          </Button>
+        ) : null}
+      </Alert>
+    );
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <CodeIdeLazy
-        question={PLAYGROUND_QUESTION}
-        previewProps={{ items: PLAYGROUND_ITEMS }}
-        onSubmit={submitSolution}
+    <div className="flex flex-col gap-4">
+      <ChallengePicker
+        questions={questions}
+        value={question.questionId}
+        onChange={(nextId) => {
+          setSelectedId(nextId);
+          clearError();
+        }}
       />
 
-      {loading && (
-        <p className="text-sm text-muted-foreground" role="status">
+      <CodeIdeLazy
+        // A new question needs a fresh editor (Sandpack keeps its own file state).
+        key={question.questionId}
+        question={question}
+        onSubmit={(submission) => submit(question, submission)}
+      />
+
+      {reviewing ? (
+        <p className="text-body-sm text-muted-foreground" role="status">
           Orbit is reviewing your code…
         </p>
-      )}
+      ) : null}
 
-      {error && (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      )}
-
-      {result && (
-        <section
-          className="flex flex-col gap-3 rounded-control border border-border bg-card p-4"
-          aria-live="polite"
-        >
-          <h2 className="text-lg font-semibold">Assessment result</h2>
-
-          <p className="text-sm">
-            <strong>Score:</strong> {result.score}/100
-          </p>
-
-          <p className="text-sm">{result.feedback}</p>
-
-          <div className="border-t border-border pt-3">
-            <h3 className="text-sm font-semibold">Follow-up question</h3>
-
-            <p className="mt-1 text-sm">{result.followUp}</p>
-
-            <textarea
-              className="mt-3 w-full rounded-md border border-border bg-background p-3 text-sm"
-              rows={4}
-              placeholder="Write your answer here..."
-              value={followUpAnswer}
-              onChange={(event) => setFollowUpAnswer(event.target.value)}
-            />
-
-            <button
-              type="button"
-              className="mt-3 rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
-              onClick={submitFollowUp}
-              disabled={followUpLoading || !followUpAnswer.trim()}
-            >
-              {followUpLoading ? "Orbit is evaluating..." : "Submit answer"}
-            </button>
-
-            {followUpError && (
-              <p className="mt-2 text-sm text-destructive" role="alert">
-                {followUpError}
-              </p>
-            )}
-
-            {followUpResult && (
-              <div className="mt-3 rounded-md border border-border p-3">
-                <p className="text-sm">
-                  <strong>Follow-up score:</strong> {followUpResult.score}/100
-                </p>
-
-                <p className="mt-1 text-sm">{followUpResult.feedback}</p>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
+      {error ? <Alert>{error}</Alert> : null}
     </div>
   );
 }

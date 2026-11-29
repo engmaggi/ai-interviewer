@@ -3,6 +3,10 @@ import type { ReactNode } from "react";
 
 export const metadata: Metadata = { title: "Code IDE Playground" };
 
-export default function PlaygroundLayout({ children }: { children: ReactNode }) {
+export default function PlaygroundLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
   return children;
 }
