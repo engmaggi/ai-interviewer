@@ -319,6 +319,8 @@ export function buildOpenApiSpec(serverUrl: string): Json {
             "",
             "Voice follow-up templates (AI prompt patterns) are not included.",
             "",
+            "**`official` (interview) questions are filtered by the caller's level:** their level and above (junior → every level, mid → `developing`+, senior → `proficient` + `advanced`; `all_levels` always included). The level is the target seniority from the profile. When a question type has nothing at that level or above across the whole interview pool, the nearest level below is returned instead, so a candidate is never left without questions. `practice` questions are not filtered.",
+            "",
             "Topic codes: " + TOPIC_CODES.map((c) => `\`${c}\` (${TOPIC_LABELS[c]})`).join(", ") + ".",
           ].join("\n"),
           security: cookieAuth,

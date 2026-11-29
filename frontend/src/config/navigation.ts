@@ -1,5 +1,12 @@
 export type NavIconName =
-  "overview" | "assessments" | "skills" | "learning" | "jobs" | "users";
+  | "overview"
+  | "assessments"
+  | "practice"
+  | "interview"
+  | "skills"
+  | "learning"
+  | "jobs"
+  | "users";
 
 export interface NavItem {
   label: string;
@@ -25,6 +32,14 @@ export const candidateNavItems: NavItem[] = [
     href: "/assessments",
     icon: "assessments",
     compact: true,
+  },
+  {
+    label: "Practice",
+    shortLabel: "Practice",
+    href: "/practice",
+    icon: "practice",
+    // Sidebar + mobile menu only: the bottom nav keeps its four main items.
+    compact: false,
   },
   {
     label: "Skill profile",

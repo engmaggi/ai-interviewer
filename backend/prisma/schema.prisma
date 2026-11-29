@@ -53,6 +53,7 @@ model Profile {
 
   role          DeveloperRole @relation(fields: [developerRole], references: [code])
   auditActions  AuditLog[]
+  attempts      AssessmentAttempt[]
 
   @@index([accountType])
   @@index([developerRole])
@@ -182,10 +183,62 @@ model Question {
   createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                DateTime            @default(now()) @map("updated_at") @db.Timestamptz(6)
 
-  competency Competency @relation(fields: [competencyId], references: [competencyId])
+  competency Competency          @relation(fields: [competencyId], references: [competencyId])
+  attempts   AssessmentAttempt[]
 
   @@id([questionId, version])
   @@index([assessmentDomain, topic])
   @@index([competencyId])
   @@map("questions")
+}
+
+// ── Assessment attempts (see migrations/20261130000000_assessment_attempts) ──────
+
+enum AttemptStatus {
+  submitted
+  interviewing
+  graded
+
+  @@map("attempt_status")
+}
+
+enum AssessedLevel {
+  junior
+  junior_plus
+  mid
+  mid_plus
+  senior
+
+  @@map("assessed_level")
+}
+
+/// One coding submission + its voice interview + its grade. Written only by the server.
+model AssessmentAttempt {
+  id                  String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId              String           @map("user_id") @db.Uuid
+  questionId          String           @map("question_id")
+  questionVersion     Int              @map("question_version")
+  assessmentDomain    AssessmentDomain @map("assessment_domain")
+  status              AttemptStatus    @default(submitted)
+  candidateCode       String           @map("candidate_code")
+  codeScore           Int              @map("code_score") @db.SmallInt
+  codeFeedback        String           @map("code_feedback")
+  firstFollowUp       String?          @map("first_follow_up")
+  /// [{ question, answer }, ...] posted by the voice agent.
+  interviewTranscript Json             @default("[]") @map("interview_transcript")
+  assessedLevel       AssessedLevel?   @map("assessed_level")
+  overallScore        Int?             @map("overall_score") @db.SmallInt
+  interviewScore      Int?             @map("interview_score") @db.SmallInt
+  /// The full results-page report.
+  report              Json?
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  gradedAt            DateTime?        @map("graded_at") @db.Timestamptz(6)
+
+  user     Profile  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId, questionVersion], references: [questionId, version], onUpdate: Cascade, map: "assessment_attempts_question_fkey")
+
+  @@index([userId, createdAt(sort: Desc)], map: "assessment_attempts_user_created_idx")
+  @@index([questionId, questionVersion], map: "assessment_attempts_question_idx")
+  @@map("assessment_attempts")
 }

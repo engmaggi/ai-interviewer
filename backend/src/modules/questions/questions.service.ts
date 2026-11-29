@@ -1,5 +1,7 @@
 import "server-only";
 import { withUserContext } from "@/db/with-user-context";
+import { resolveInterviewLevel } from "./interview-level";
+import { filterForInterviewLevel } from "./question-levels";
 import { TOPIC_LABELS } from "./questions.constants";
 import type { ListQuestionsQuery } from "./questions.schemas";
 import { questionsRepository, type QuestionRow } from "./questions.repository";
@@ -23,15 +25,45 @@ function toDto(row: QuestionRow): QuestionDto {
   };
 }
 
+/** Rows come newest version first within each question id: keep that one. */
+function latestVersions(rows: QuestionRow[]): QuestionRow[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => !seen.has(r.questionId) && seen.add(r.questionId));
+}
+
 export const questionsService = {
   /**
    * All published questions for a domain + topic (an empty list is a valid answer).
    * If a question has several versions, only the newest published one is returned.
+   *
+   * Interview (`official`) questions are limited to the candidate's level and
+   * above, with a fallback to the nearest level below (see question-levels.ts).
+   * The level rule is applied to the whole interview pool first, then narrowed
+   * to the requested topic: judging one topic alone would make every small topic
+   * fall back. Practice questions stay open at every level.
    */
   async list(userId: string, query: ListQuestionsQuery): Promise<QuestionDto[]> {
-    const rows = await withUserContext(userId, (tx) => questionsRepository.list(tx, query));
-    const seen = new Set<string>();
-    // Rows are ordered newest version first within each question id.
-    return rows.filter((r) => !seen.has(r.questionId) && seen.add(r.questionId)).map(toDto);
+    if (query.assessmentDomain !== "official") {
+      const rows = await withUserContext(userId, (tx) => questionsRepository.list(tx, query));
+      return latestVersions(rows).map(toDto);
+    }
+
+    const [pool, level] = await Promise.all([
+      withUserContext(userId, (tx) => questionsRepository.listDomain(tx, "official")),
+      resolveInterviewLevel(userId),
+    ]);
+    return filterForInterviewLevel(latestVersions(pool), level)
+      .filter(
+        (r) =>
+          r.topic === query.topic && (!query.difficulty || r.difficulty === query.difficulty),
+      )
+      .map(toDto);
+  },
+    async findByQuestionId(userId: string, questionId: string): Promise<QuestionDto | null> {
+    const row = await withUserContext(userId, (tx) =>
+      questionsRepository.findByQuestionId(tx, questionId),
+    );
+
+    return row ? toDto(row) : null;
   },
 };
