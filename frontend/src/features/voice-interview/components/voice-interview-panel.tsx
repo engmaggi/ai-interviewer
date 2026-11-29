@@ -1,206 +1,126 @@
 "use client";
 
 import { useState } from "react";
-import { Mic, MicOff, PhoneOff, RotateCcw } from "lucide-react";
+import { PhoneOff } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
 
+import { useAgentJoinTimeout } from "../hooks/use-agent-join-timeout";
+import { useElapsedSeconds } from "../hooks/use-elapsed-seconds";
 import { useLiveKitRoom } from "../hooks/use-livekit-room";
-import type { AudioDeviceKind } from "../lib/audio-device-storage";
-import type { VoiceInterviewContext, VoiceInterviewStatus } from "../types";
+import { isLiveStatus } from "../lib/status-copy";
+import type { VoiceInterviewContext } from "../types";
+import { AgentStatusAlert } from "./agent-status-alert";
+import { DiscussionCard } from "./discussion-card";
+import { InterviewerStage } from "./interviewer-stage";
+import { SessionDetailsCard } from "./session-details-card";
 
 export type VoiceInterviewPanelProps = {
   /** Question and submitted code, passed to the voice agent. */
   interview: VoiceInterviewContext;
   onClose?: () => void;
+  /** Start over in a fresh room, so a new agent is dispatched. */
+  onRestart?: () => void;
 };
 
-const STATUS_LABEL: Record<VoiceInterviewStatus, string> = {
-  idle: "Idle",
-  connecting: "Connecting",
-  listening: "Listening",
-  speaking: "Interviewer speaking",
-  muted: "Mic muted",
-  processing: "Thinking",
-  completed: "Completed",
-  error: "Error",
-};
-
-function DeviceSelect({
-  kind,
-  label,
-  devices,
-  value,
-  onChange,
-}: {
-  kind: AudioDeviceKind;
-  label: string;
-  devices: MediaDeviceInfo[];
-  value?: string;
-  onChange: (kind: AudioDeviceKind, deviceId: string) => Promise<void>;
-}) {
-  const id = `voice-${kind}`;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Select
-        id={id}
-        value={value}
-        onChange={(event) => void onChange(kind, event.target.value)}
-      >
-        {devices.map((device, index) => (
-          <option key={device.deviceId || index} value={device.deviceId}>
-            {device.label || `${label} ${index + 1}`}
-          </option>
-        ))}
-      </Select>
-    </div>
-  );
-}
-
-export function VoiceInterviewPanel({ interview, onClose }: VoiceInterviewPanelProps) {
+/** Figma "04 — AI Voice Interview": spoken follow-up on the submitted solution. */
+export function VoiceInterviewPanel({
+  interview,
+  onClose,
+  onRestart,
+}: VoiceInterviewPanelProps) {
   // A fresh room per session, so a new agent is dispatched every time.
   const [roomName] = useState(
     () => `orbit-${interview.questionId}-${crypto.randomUUID().slice(0, 8)}`,
   );
-  const {
-    status,
-    errorMessage,
-    isMicEnabled,
-    roomLabel,
-    agentConnected,
-    interviewerText,
-    progress,
-    devices,
-    activeDevices,
-    speakerSelectable,
-    selectDevice,
-    toggleMute,
-    endSession,
-    retry,
-  } = useLiveKitRoom({
+  const room = useLiveKitRoom({
     enabled: true,
     roomName,
     participantName: `candidate-${interview.questionId}`,
     interview,
   });
+  const isLive = isLiveStatus(room.status);
+  const elapsedSeconds = useElapsedSeconds(isLive);
+  const joinTimedOut = useAgentJoinTimeout(
+    isLive && room.agentPresence === "waiting",
+  );
+  const agentProblem =
+    isLive && room.agentPresence === "left"
+      ? "left"
+      : joinTimedOut
+        ? "missing"
+        : null;
 
   async function handleEnd() {
-    await endSession();
+    await room.endSession();
     onClose?.();
   }
 
-  const progressLabel = progress
-    ? progress.isComplete
-      ? "All follow-ups answered"
-      : `Follow-up ${progress.turnIndex} of ${progress.totalTurns}`
-    : null;
-
   return (
-    <section className="flex flex-col gap-4 rounded-control border border-border bg-card p-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <p className="text-body-sm font-semibold text-foreground">
-            Voice follow-up
-          </p>
-          <p className="text-body-sm text-muted-foreground">
-            {progressLabel ?? "Waiting for the interviewer"}
-            {roomLabel ? ` · Room ${roomLabel}` : null}
-          </p>
-        </div>
-        <Badge
-          status={
-            status === "error"
-              ? "error"
-              : status === "completed"
-                ? "success"
-                : status === "connecting"
-                  ? "warning"
-                  : "brand"
-          }
+    <section
+      aria-labelledby="voice-interview-title"
+      className="flex flex-col gap-6"
+    >
+      <header className="flex flex-col gap-2">
+        <h1
+          id="voice-interview-title"
+          className="text-heading-md text-foreground sm:text-heading-lg"
         >
-          {STATUS_LABEL[status]}
-        </Badge>
+          AI code interview
+        </h1>
+        <p className="text-body-md text-muted-foreground">
+          Talk through the solution you just submitted. Your reasoning is part
+          of the evidence.
+        </p>
       </header>
 
-      <aside className="rounded-control border border-border bg-background px-4 py-3">
-        <p className="text-body-sm font-semibold text-foreground">
-          Interviewer
-        </p>
-        <p className="mt-2 text-body-md text-muted-foreground">
-          {interviewerText ??
-            (agentConnected
-              ? "The interviewer is about to ask the first question..."
-              : status === "connecting" || status === "error"
-                ? "Connecting to the voice room..."
-                : "Waiting for the interviewer to join. Make sure the voice agent is running (agent/README.md).")}
-        </p>
-        {progress?.isComplete ? (
-          <p className="mt-3 text-body-sm text-muted-foreground">
-            That&apos;s the end of the follow-ups. You can end the session.
-          </p>
-        ) : null}
-      </aside>
-
-      {devices.audioinput.length > 0 && status !== "completed" ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <DeviceSelect
-            kind="audioinput"
-            label="Microphone"
-            devices={devices.audioinput}
-            value={activeDevices.audioinput}
-            onChange={selectDevice}
-          />
-          {speakerSelectable && devices.audiooutput.length > 0 ? (
-            <DeviceSelect
-              kind="audiooutput"
-              label="Speaker"
-              devices={devices.audiooutput}
-              value={activeDevices.audiooutput}
-              onChange={selectDevice}
-            />
-          ) : null}
-        </div>
+      {agentProblem && onRestart ? (
+        <AgentStatusAlert reason={agentProblem} onRestart={onRestart} />
       ) : null}
 
-      {errorMessage ? (
-        <p className="text-body-sm text-destructive" role="alert">
-          {errorMessage}
-        </p>
-      ) : null}
+      {/* Figma "Orbit Responsive": mobile stacks (12px gaps) · tablet puts the stage
+          beside the discussion card · desktop adds a 330px side column. */}
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_252px] sm:gap-5 lg:grid-cols-[minmax(0,1fr)_330px] lg:grid-rows-[auto_auto_1fr] lg:gap-x-7">
+        <InterviewerStage
+          className="lg:row-span-3"
+          questionTitle={interview.questionTitle}
+          status={room.status}
+          progress={room.progress}
+          agentPresence={room.agentPresence}
+          joinTimedOut={joinTimedOut}
+          interviewerText={room.interviewerText}
+          errorMessage={room.errorMessage}
+          isMicEnabled={room.isMicEnabled}
+          agentAudioTrack={room.agentAudioTrack}
+          micAudioTrack={room.micAudioTrack}
+          onToggleMute={() => void room.toggleMute()}
+          onRetry={room.retry}
+        />
+        <DiscussionCard
+          questionTitle={interview.questionTitle}
+          progress={room.progress}
+          questionsByTurn={room.questionsByTurn}
+        />
 
-      <div className="flex flex-wrap items-center gap-3">
-        {status === "error" ? (
-          <Button type="button" onClick={retry} leadingIcon={<RotateCcw />}>
-            Retry connection
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant={isMicEnabled ? "outline" : "default"}
-            onClick={() => void toggleMute()}
-            disabled={
-              status === "connecting" ||
-              status === "idle" ||
-              status === "completed"
-            }
-            leadingIcon={isMicEnabled ? <Mic /> : <MicOff />}
-          >
-            {isMicEnabled ? "Mute mic" : "Unmute mic"}
-          </Button>
-        )}
+        <SessionDetailsCard
+          className="sm:col-span-2 lg:col-span-1"
+          elapsedSeconds={elapsedSeconds}
+          showDevices={room.status !== "completed"}
+          devices={room.devices}
+          activeDevices={room.activeDevices}
+          speakerSelectable={room.speakerSelectable}
+          onSelectDevice={room.selectDevice}
+        />
 
         <Button
           type="button"
-          variant="destructive"
+          size="lg"
           onClick={() => void handleEnd()}
+          disabled={room.status === "connecting"}
           leadingIcon={<PhoneOff />}
-          disabled={status === "connecting"}
+          className="w-full bg-destructive-soft text-destructive hover:bg-destructive/15 sm:col-span-2 lg:col-span-1 lg:self-start"
         >
-          End voice session
+          End interview
         </Button>
       </div>
     </section>

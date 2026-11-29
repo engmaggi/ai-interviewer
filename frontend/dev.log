@@ -67,3 +67,20 @@ Route /assessments/playground is rendering with server caches disabled. For this
  POST /livekit/token 200 in 2.4s (next.js: 1982ms, proxy.ts: 364ms, application-code: 103ms)
  POST /livekit/token 200 in 2.6s (next.js: 1958ms, proxy.ts: 638ms, application-code: 19ms)
  POST /livekit/token 200 in 401ms (next.js: 42ms, proxy.ts: 220ms, application-code: 140ms)
+✓ Compiled in 1398ms
+ POST /livekit/token 200 in 2.4s (next.js: 274ms, proxy.ts: 1940ms, application-code: 199ms)
+ POST /livekit/token 200 in 2.6s (next.js: 475ms, proxy.ts: 2.1s, application-code: 29ms)
+✓ Compiled in 354ms
+✓ Compiled in 702ms
+ POST /livekit/token 200 in 403ms (next.js: 32ms, proxy.ts: 357ms, application-code: 15ms)
+ POST /livekit/token 200 in 475ms (next.js: 43ms, proxy.ts: 383ms, application-code: 48ms)
+✓ Compiled in 1145ms
+ POST /livekit/token 200 in 479ms (next.js: 184ms, proxy.ts: 277ms, application-code: 18ms)
+[browser] detected connection state mismatch {
+  engine: { closed: [33mtrue[39m, transportsConnectedOrConnecting: [33mfalse[39m },
+  numFailures: [33m1[39m,
+  participant: [32m'candidate-COD-04'[39m,
+  participantID: [32m'PA_otA3cF7Zzc5n'[39m,
+  room: [32m'orbit-COD-04-855f8b5e'[39m,
+  roomID: [32m'RM_U3qXLBmnhBXw'[39m
+}

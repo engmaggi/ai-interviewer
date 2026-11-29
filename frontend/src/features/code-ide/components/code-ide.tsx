@@ -96,12 +96,12 @@ function IdeActions({
       <Button type="button" variant="outline" onClick={onReset}>
         Reset
       </Button>
-      <Button type="button" onClick={handleSubmit}>
+      <Button type="button" onClick={handleSubmit} loading={submitted}>
         Submit solution
       </Button>
       {submitted && (
-        <p className="text-body-sm text-success">
-          Solution captured locally — voice follow-up is ready below.
+        <p className="text-body-sm text-success" role="status">
+          Solution submitted — opening your AI interview…
         </p>
       )}
     </div>

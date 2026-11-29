@@ -22,5 +22,8 @@ export function saveDevice(kind: AudioDeviceKind, deviceId: string) {
 
 /** Chrome and Edge can route audio to a chosen speaker; Firefox and Safari mostly cannot. */
 export function canChooseSpeaker() {
-  return typeof HTMLAudioElement !== "undefined" && "setSinkId" in HTMLAudioElement.prototype;
+  return (
+    typeof HTMLAudioElement !== "undefined" &&
+    "setSinkId" in HTMLAudioElement.prototype
+  );
 }

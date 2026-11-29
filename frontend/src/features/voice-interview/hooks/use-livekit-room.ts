@@ -18,6 +18,7 @@ import {
 } from "../lib/audio-device-storage";
 import { fetchLiveKitToken } from "../lib/fetch-livekit-token";
 import type {
+  AgentPresence,
   FollowUpProgress,
   VoiceInterviewContext,
   VoiceInterviewStatus,
@@ -38,11 +39,17 @@ const AGENT_STATE_STATUS: Record<string, VoiceInterviewStatus> = {
   speaking: "speaking",
 };
 
-function readProgress(attributes: Readonly<Record<string, string>>): FollowUpProgress | null {
+function readProgress(
+  attributes: Readonly<Record<string, string>>,
+): FollowUpProgress | null {
   const turnIndex = Number(attributes["orbit.turn"]);
   const totalTurns = Number(attributes["orbit.total"]);
   if (!turnIndex || !totalTurns) return null;
-  return { turnIndex, totalTurns, isComplete: attributes["orbit.done"] === "true" };
+  return {
+    turnIndex,
+    totalTurns,
+    isComplete: attributes["orbit.done"] === "true",
+  };
 }
 
 export function useLiveKitRoom({
@@ -55,6 +62,7 @@ export function useLiveKitRoom({
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const micEnabledRef = useRef(false);
   const interviewDoneRef = useRef(false);
+  const turnRef = useRef(0);
   // Bumped on every connect and on unmount. An attempt that is no longer the
   // latest (React dev mode mounts effects twice) must not touch the newer room.
   const attemptRef = useRef(0);
@@ -68,15 +76,37 @@ export function useLiveKitRoom({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isMicEnabled, setIsMicEnabled] = useState(false);
   const [roomLabel, setRoomLabel] = useState<string | null>(null);
-  const [agentConnected, setAgentConnected] = useState(false);
+  const [agentPresence, setAgentPresence] = useState<AgentPresence>("waiting");
   const [interviewerText, setInterviewerText] = useState<string | null>(null);
   const [progress, setProgress] = useState<FollowUpProgress | null>(null);
-  const [devices, setDevices] = useState<Record<AudioDeviceKind, MediaDeviceInfo[]>>({
+  const [devices, setDevices] = useState<
+    Record<AudioDeviceKind, MediaDeviceInfo[]>
+  >({
     audioinput: [],
     audiooutput: [],
   });
-  const [activeDevices, setActiveDevices] = useState<Partial<Record<AudioDeviceKind, string>>>({});
+  const [activeDevices, setActiveDevices] = useState<
+    Partial<Record<AudioDeviceKind, string>>
+  >({});
   const [speakerSelectable, setSpeakerSelectable] = useState(false);
+  /** Raw audio tracks, for the voice visualizers. */
+  const [agentAudioTrack, setAgentAudioTrack] =
+    useState<MediaStreamTrack | null>(null);
+  const [micAudioTrack, setMicAudioTrack] = useState<MediaStreamTrack | null>(
+    null,
+  );
+  /** The interviewer's latest question text for each follow-up turn. */
+  const [questionsByTurn, setQuestionsByTurn] = useState<
+    Record<number, string>
+  >({});
+
+  /** LiveKit swaps the underlying track on device switch, so re-read it after changes. */
+  const syncMicTrack = useCallback((room: Room) => {
+    const track = room.localParticipant.getTrackPublication(
+      Track.Source.Microphone,
+    )?.track;
+    setMicAudioTrack(track?.mediaStreamTrack ?? null);
+  }, []);
 
   /** Lists mics and speakers. Labels are only filled in once mic permission is granted. */
   const refreshDevices = useCallback(async (room: Room) => {
@@ -86,8 +116,14 @@ export function useLiveKitRoom({
     ]);
     setDevices({ audioinput, audiooutput });
     setActiveDevices({
-      audioinput: room.getActiveDevice("audioinput") ?? readSavedDevice("audioinput") ?? "default",
-      audiooutput: room.getActiveDevice("audiooutput") ?? readSavedDevice("audiooutput") ?? "default",
+      audioinput:
+        room.getActiveDevice("audioinput") ??
+        readSavedDevice("audioinput") ??
+        "default",
+      audiooutput:
+        room.getActiveDevice("audiooutput") ??
+        readSavedDevice("audiooutput") ??
+        "default",
     });
   }, []);
 
@@ -100,6 +136,9 @@ export function useLiveKitRoom({
       audioElRef.current.remove();
       audioElRef.current = null;
     }
+
+    setAgentAudioTrack(null);
+    setMicAudioTrack(null);
 
     if (room) {
       room.removeAllListeners();
@@ -115,10 +154,12 @@ export function useLiveKitRoom({
 
     setErrorMessage(null);
     setStatus("connecting");
-    setAgentConnected(false);
+    setAgentPresence("waiting");
     setInterviewerText(null);
     setProgress(null);
+    setQuestionsByTurn({});
     interviewDoneRef.current = false;
+    turnRef.current = 0;
 
     try {
       await cleanup();
@@ -152,29 +193,35 @@ export function useLiveKitRoom({
           audioEl.autoplay = true;
           audioElRef.current = audioEl;
           document.body.appendChild(audioEl);
-          const speaker = currentRoom.getActiveDevice("audiooutput") ?? savedSpeaker;
-          if (speaker && canChooseSpeaker()) void audioEl.setSinkId(speaker).catch(() => {});
+          const speaker =
+            currentRoom.getActiveDevice("audiooutput") ?? savedSpeaker;
+          if (speaker && canChooseSpeaker())
+            void audioEl.setSinkId(speaker).catch(() => {});
         }
 
         track.attach(audioEl);
+        setAgentAudioTrack(track.mediaStreamTrack);
       };
 
       const applyAgentAttributes = (participant: Participant) => {
         if (!participant.isAgent) return;
-        setAgentConnected(true);
+        setAgentPresence("present");
 
         const next = readProgress(participant.attributes);
         if (next) {
           interviewDoneRef.current = next.isComplete;
+          turnRef.current = next.turnIndex;
           setProgress(next);
         }
 
-        const agentStatus = AGENT_STATE_STATUS[participant.attributes["lk.agent.state"] ?? ""];
+        const agentStatus =
+          AGENT_STATE_STATUS[participant.attributes["lk.agent.state"] ?? ""];
         if (agentStatus) {
           setStatus((current) => {
             if (current === "completed" || current === "error") return current;
             // Keep showing "muted" while the candidate's mic is off and the agent waits.
-            if (current === "muted" && agentStatus === "listening") return current;
+            if (current === "muted" && agentStatus === "listening")
+              return current;
             return agentStatus;
           });
         }
@@ -186,29 +233,46 @@ export function useLiveKitRoom({
 
       room.on(RoomEvent.TrackUnsubscribed, (track) => {
         track.detach();
+        if (track.kind === Track.Kind.Audio) setAgentAudioTrack(null);
       });
 
       room.on(RoomEvent.ParticipantConnected, applyAgentAttributes);
-      room.on(RoomEvent.ParticipantAttributesChanged, (_changed, participant) => {
-        applyAgentAttributes(participant);
-      });
+      room.on(
+        RoomEvent.ParticipantAttributesChanged,
+        (_changed, participant) => {
+          applyAgentAttributes(participant);
+        },
+      );
       room.on(RoomEvent.ParticipantDisconnected, (participant) => {
         if (!participant.isAgent) return;
-        setAgentConnected(false);
-        // The agent leaves the room after its goodbye.
-        if (interviewDoneRef.current) setStatus("completed");
+        // The agent leaves the room after its goodbye; any other exit is unexpected.
+        if (interviewDoneRef.current) {
+          setAgentPresence("waiting");
+          setStatus("completed");
+        } else {
+          setAgentPresence("left");
+        }
       });
 
       // The agent streams what it says as text, so the question is also shown on screen.
-      room.registerTextStreamHandler("lk.transcription", async (reader, info) => {
-        if (info.identity === currentRoom.localParticipant.identity) return;
-        let text = "";
-        for await (const chunk of reader) {
-          text += chunk;
-          // Skip empty segments so the last question stays on screen.
-          if (text.trim()) setInterviewerText(text.trim());
-        }
-      });
+      room.registerTextStreamHandler(
+        "lk.transcription",
+        async (reader, info) => {
+          if (info.identity === currentRoom.localParticipant.identity) return;
+          let text = "";
+          for await (const chunk of reader) {
+            text += chunk;
+            // Skip empty segments so the last question stays on screen.
+            if (!text.trim()) continue;
+            const spoken = text.trim();
+            setInterviewerText(spoken);
+            const turn = turnRef.current;
+            if (turn > 0 && !interviewDoneRef.current) {
+              setQuestionsByTurn((current) => ({ ...current, [turn]: spoken }));
+            }
+          }
+        },
+      );
 
       room.on(RoomEvent.ConnectionStateChanged, (state) => {
         if (state === ConnectionState.Connected) {
@@ -235,6 +299,7 @@ export function useLiveKitRoom({
       await room.localParticipant.setMicrophoneEnabled(true);
       micEnabledRef.current = true;
       setIsMicEnabled(true);
+      syncMicTrack(room);
       setStatus("listening");
       room.remoteParticipants.forEach(applyAgentAttributes);
 
@@ -259,25 +324,35 @@ export function useLiveKitRoom({
       setStatus("error");
       await cleanup();
     }
-  }, [cleanup, participantName, refreshDevices, roomName]);
+  }, [cleanup, participantName, refreshDevices, roomName, syncMicTrack]);
 
   /** Switches the mic or speaker mid-session and remembers the choice. */
-  const selectDevice = useCallback(async (kind: AudioDeviceKind, deviceId: string) => {
-    const room = roomRef.current;
-    if (!room) return;
-    try {
-      await room.switchActiveDevice(kind, deviceId);
-      if (kind === "audiooutput" && audioElRef.current && canChooseSpeaker()) {
-        await audioElRef.current.setSinkId(deviceId);
+  const selectDevice = useCallback(
+    async (kind: AudioDeviceKind, deviceId: string) => {
+      const room = roomRef.current;
+      if (!room) return;
+      try {
+        await room.switchActiveDevice(kind, deviceId);
+        if (
+          kind === "audiooutput" &&
+          audioElRef.current &&
+          canChooseSpeaker()
+        ) {
+          await audioElRef.current.setSinkId(deviceId);
+        }
+        if (kind === "audioinput") syncMicTrack(room);
+        saveDevice(kind, deviceId);
+        setActiveDevices((current) => ({ ...current, [kind]: deviceId }));
+      } catch (error) {
+        setErrorMessage(
+          error instanceof Error
+            ? error.message
+            : "Could not switch to that device.",
+        );
       }
-      saveDevice(kind, deviceId);
-      setActiveDevices((current) => ({ ...current, [kind]: deviceId }));
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : "Could not switch to that device.",
-      );
-    }
-  }, []);
+    },
+    [syncMicTrack],
+  );
 
   const toggleMute = useCallback(async () => {
     const room = roomRef.current;
@@ -287,8 +362,9 @@ export function useLiveKitRoom({
     await room.localParticipant.setMicrophoneEnabled(nextEnabled);
     micEnabledRef.current = nextEnabled;
     setIsMicEnabled(nextEnabled);
+    syncMicTrack(room);
     setStatus(nextEnabled ? "listening" : "muted");
-  }, []);
+  }, [syncMicTrack]);
 
   const endSession = useCallback(async () => {
     await cleanup();
@@ -316,12 +392,16 @@ export function useLiveKitRoom({
     errorMessage,
     isMicEnabled,
     roomLabel,
-    agentConnected,
+    agentPresence,
+    agentConnected: agentPresence === "present",
     interviewerText,
     progress,
     devices,
     activeDevices,
     speakerSelectable,
+    agentAudioTrack,
+    micAudioTrack,
+    questionsByTurn,
     selectDevice,
     toggleMute,
     endSession,

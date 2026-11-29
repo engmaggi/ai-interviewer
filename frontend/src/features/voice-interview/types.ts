@@ -9,6 +9,12 @@ export type VoiceInterviewStatus =
   | "completed"
   | "error";
 
+/**
+ * Whether the AI interviewer (the Python voice agent) is in the room.
+ * `left` = it disconnected before the interview finished.
+ */
+export type AgentPresence = "waiting" | "present" | "left";
+
 /** What the Python voice agent needs to know, sent in the LiveKit token metadata. */
 export type VoiceInterviewContext = {
   questionId: string;
