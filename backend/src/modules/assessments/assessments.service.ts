@@ -106,7 +106,7 @@ Return valid JSON only, exactly this shape:
 Rules:
 - Rubric levels: 1 Basic, 2 Developing, 3 Proficient, 4 Advanced.
 - Rate exactly these competencies, in this order, using these names:
-  "<COMPETENCY> fundamentals", "Problem solving", "Code quality",
+  "<COMPETENCY>", "Problem solving", "Code quality",
   "Edge cases & testing", "Trade-off reasoning", "Communication".
   Rate "Trade-off reasoning" and "Communication" from the spoken answers;
   with no spoken answers give them level 1.
@@ -191,6 +191,13 @@ function readTranscript(value: unknown): InterviewAnswer[] {
   });
 }
 
+function toReport(
+  attempt: { id: string; questionId: string; codeScore: number },
+  report: ModelReport,
+): AssessmentReport {
+  return { ...report, attemptId: attempt.id, questionId: attempt.questionId, codeScore: attempt.codeScore };
+}
+
 export const assessmentsService = {
   /**
    * Reviews the code of a published question the candidate can see and starts
@@ -237,15 +244,8 @@ export const assessmentsService = {
     const attempt = await assessmentsRepository.findOwn(userId, attemptId);
     if (!attempt) throw new NotFoundError("Attempt not found.");
 
-    const toReport = (report: ModelReport): AssessmentReport => ({
-      ...report,
-      attemptId: attempt.id,
-      questionId: attempt.questionId,
-      codeScore: attempt.codeScore,
-    });
-
     if (attempt.status === "graded" && attempt.report) {
-      return toReport(attempt.report as ModelReport);
+      return toReport(attempt, attempt.report as ModelReport);
     }
 
     const question = await assessmentsRepository.findQuestionVersion(
@@ -269,8 +269,18 @@ export const assessmentsService = {
     if (!saved) {
       // Graded by a concurrent request: return that grade, not ours.
       const fresh = await assessmentsRepository.findOwn(userId, attemptId);
-      if (fresh?.report) return toReport(fresh.report as ModelReport);
+      if (fresh?.report) return toReport(fresh, fresh.report as ModelReport);
     }
-    return toReport(report);
+    return toReport(attempt, report);
+  },
+
+  /**
+   * The candidate's current skill profile: the report of their latest graded
+   * interview (official) attempt. Practice attempts don't set the level.
+   */
+  async latestReport(userId: string): Promise<AssessmentReport> {
+    const attempt = await assessmentsRepository.findLatestGradedOfficial(userId);
+    if (!attempt?.report) throw new NotFoundError("No graded assessment yet.", "NO_ASSESSMENT");
+    return toReport(attempt, attempt.report as ModelReport);
   },
 };

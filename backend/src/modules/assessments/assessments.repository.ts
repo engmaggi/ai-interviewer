@@ -31,6 +31,16 @@ export const assessmentsRepository = {
     );
   },
 
+  /** The candidate's most recently graded interview (official) attempt, read under RLS. */
+  findLatestGradedOfficial(userId: string) {
+    return withUserContext(userId, (tx) =>
+      tx.assessmentAttempt.findFirst({
+        where: { userId, assessmentDomain: "official", status: "graded" },
+        orderBy: { gradedAt: "desc" },
+      }),
+    );
+  },
+
   /** Question text and competency used for grading (server-only read, any status). */
   findQuestionVersion(questionId: string, version: number) {
     return prisma.question.findUnique({

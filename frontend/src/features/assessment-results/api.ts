@@ -10,3 +10,8 @@ import type { AssessmentReport } from "./types";
 export function evaluateAttempt(attemptId: string) {
   return api.post<AssessmentReport>("/api/assessments/evaluate", { attemptId });
 }
+
+/** The latest graded interview report (the skill profile). 404 `NO_ASSESSMENT` until one exists. */
+export function fetchLatestReport() {
+  return api.get<AssessmentReport>("/api/assessments/latest");
+}
