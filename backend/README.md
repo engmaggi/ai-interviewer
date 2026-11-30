@@ -28,6 +28,7 @@ With `npm run dev` running, open **<http://localhost:3000/api/docs>** for every 
 | `npm run build` / `npm start` | Production build / run |
 | `npm run typecheck` | TypeScript check, no output files |
 | `npm run lint` | ESLint |
+| `npm test` | Unit and integration tests (no database or keys needed) |
 | `npm run db:migrate` | Apply new SQL migrations (`prisma migrate deploy`) |
 | `npm run db:status` | Show which migrations are applied |
 | `npm run db:generate` | Regenerate the typed Prisma client (after editing `schema.prisma`) |
