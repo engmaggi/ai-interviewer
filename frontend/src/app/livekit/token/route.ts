@@ -8,15 +8,9 @@ import { NextResponse } from "next/server";
 type TokenRequestBody = {
   roomName?: string;
   participantName?: string;
-  /** Question + submitted code for the Python voice agent (see agent/agent.py). */
+  /** The assessment session; the agent loads its questions and answers itself. */
   interview?: {
-    questionId?: string;
-    questionTitle?: string;
-    questionPrompt?: string;
-    solution?: string;
-    firstQuestion?: string;
-    /** The attempt the agent stores the spoken answers on. */
-    attemptId?: string;
+    sessionId?: string;
   };
 };
 
@@ -54,12 +48,7 @@ export async function POST(request: Request) {
 
   const interview = body.interview ?? {};
   const metadata = JSON.stringify({
-    questionId: clip(interview.questionId, 100),
-    questionTitle: clip(interview.questionTitle, 500),
-    questionPrompt: clip(interview.questionPrompt, 4000),
-    solution: clip(interview.solution, 8000),
-    firstQuestion: clip(interview.firstQuestion, 500),
-    attemptId: clip(interview.attemptId, 64),
+    sessionId: clip(interview.sessionId, 64),
   });
 
   const token = new AccessToken(apiKey, apiSecret, {

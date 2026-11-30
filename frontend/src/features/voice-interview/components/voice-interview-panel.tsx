@@ -32,12 +32,13 @@ export function VoiceInterviewPanel({
 }: VoiceInterviewPanelProps) {
   // A fresh room per session, so a new agent is dispatched every time.
   const [roomName] = useState(
-    () => `orbit-${interview.questionId}-${crypto.randomUUID().slice(0, 8)}`,
+    () =>
+      `orbit-${interview.sessionId.slice(0, 8)}-${crypto.randomUUID().slice(0, 8)}`,
   );
   const room = useLiveKitRoom({
     enabled: true,
     roomName,
-    participantName: `candidate-${interview.questionId}`,
+    participantName: `candidate-${interview.sessionId.slice(0, 8)}`,
     interview,
   });
   const isLive = isLiveStatus(room.status);
@@ -87,7 +88,6 @@ export function VoiceInterviewPanel({
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_252px] sm:gap-5 lg:grid-cols-[minmax(0,1fr)_330px] lg:grid-rows-[auto_auto_1fr] lg:gap-x-7">
         <InterviewerStage
           className="lg:row-span-3"
-          questionTitle={interview.questionTitle}
           status={room.status}
           progress={room.progress}
           agentPresence={room.agentPresence}
@@ -101,7 +101,7 @@ export function VoiceInterviewPanel({
           onRetry={room.retry}
         />
         <DiscussionCard
-          questionTitle={interview.questionTitle}
+          questionTitles={interview.questionTitles}
           progress={room.progress}
           questionsByTurn={room.questionsByTurn}
         />

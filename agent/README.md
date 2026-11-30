@@ -13,13 +13,13 @@ copy .env.example .env.local  # then fill in LiveKit + GROQ_API_KEY
 python agent.py dev
 ```
 
-Then run the frontend and open `/assessments/playground`, submit the solution, and the
+Then run the frontend and open `/assessments`, submit the solution, and the
 agent joins the room and starts asking questions.
 
-The frontend passes the question, the submitted code and the `attemptId` to the agent in the
-participant metadata of the LiveKit token (`frontend/src/app/livekit/token/route.ts`). After
-each answer the agent stores the transcript on that attempt
-(`POST {ORBIT_API_URL}/api/agent/attempts/{attemptId}/transcript`, shared secret).
+The frontend's room token carries only the `sessionId`. The agent loads that session's
+questions and answers from the backend (`GET {ORBIT_API_URL}/api/agent/sessions/{id}`,
+shared secret), asks three follow-ups across them, and after each answer stores the
+transcript (`POST {ORBIT_API_URL}/api/agent/sessions/{id}/transcript`).
 The agent publishes `orbit.turn`, `orbit.total` and `orbit.done` as participant
 attributes so the panel can show progress.
 

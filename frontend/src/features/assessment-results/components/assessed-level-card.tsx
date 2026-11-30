@@ -66,7 +66,7 @@ export function AssessedLevelCard({ report, target }: AssessedLevelCardProps) {
 
       <dl className="mt-5 grid grid-cols-3 gap-3 border-t border-border pt-4 sm:max-w-md">
         <ScoreStat label="Overall" value={report.overallScore} />
-        <ScoreStat label="Code" value={report.codeScore} />
+        <ScoreStat label="Answers" value={report.answersScore} />
         <ScoreStat label="Interview" value={report.interviewScore} />
       </dl>
     </Card>

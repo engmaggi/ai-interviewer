@@ -69,7 +69,10 @@ export function VerifyEmailPanel({
     if (!email) return;
 
     if (!captcha.token) {
-      setFeedback({ type: "error", message: "Complete the security check first." });
+      setFeedback({
+        type: "error",
+        message: "Complete the security check first.",
+      });
       return;
     }
 

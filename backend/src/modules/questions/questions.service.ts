@@ -7,7 +7,8 @@ import type { ListQuestionsQuery } from "./questions.schemas";
 import { questionsRepository, type QuestionRow } from "./questions.repository";
 import type { QuestionDto } from "./questions.types";
 
-function toDto(row: QuestionRow): QuestionDto {
+/** Candidate-visible question shape returned by the API. */
+export function toDto(row: QuestionRow): QuestionDto {
   return {
     questionId: row.questionId,
     version: row.version,
@@ -59,7 +60,22 @@ export const questionsService = {
       )
       .map(toDto);
   },
-    async findByQuestionId(userId: string, questionId: string): Promise<QuestionDto | null> {
+
+  /**
+   * Every published question of a domain a session may draw from, newest
+   * version each. Official pools follow the interview level rule (the
+   * candidate's level and above, nearest level below as fallback); practice
+   * pools are open at every level.
+   */
+  async sessionPool(userId: string, domain: "official" | "practice"): Promise<QuestionRow[]> {
+    const rows = latestVersions(
+      await withUserContext(userId, (tx) => questionsRepository.listDomain(tx, domain)),
+    );
+    if (domain !== "official") return rows;
+    return filterForInterviewLevel(rows, await resolveInterviewLevel(userId));
+  },
+
+  async findByQuestionId(userId: string, questionId: string): Promise<QuestionDto | null> {
     const row = await withUserContext(userId, (tx) =>
       questionsRepository.findByQuestionId(tx, questionId),
     );

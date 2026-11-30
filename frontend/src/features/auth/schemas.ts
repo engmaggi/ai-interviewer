@@ -12,7 +12,9 @@ export const emailSchema = z
   .trim()
   .toLowerCase()
   .pipe(
-    z.email("Enter a valid email address").max(254, "Use 254 characters or fewer"),
+    z
+      .email("Enter a valid email address")
+      .max(254, "Use 254 characters or fewer"),
   );
 
 /** Supabase hashes with bcrypt, which ignores everything past 72 bytes. */
