@@ -1,9 +1,12 @@
 import Groq from "groq-sdk";
 import { AI_CONFIG } from "./ai.constants";
 
-const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-});
+// Created on first use: the constructor throws without a key, which would break `next build` in CI.
+let client: Groq | undefined;
+function getClient() {
+  client ??= new Groq({ apiKey: process.env.GROQ_API_KEY });
+  return client;
+}
 
 export type ChatMessage = {
   role: "user" | "assistant";
@@ -23,7 +26,7 @@ export const aiService = {
     messages: ChatMessage[],
     options: GenerateReplyOptions = {},
   ) {
-    const completion = await groq.chat.completions.create({
+    const completion = await getClient().chat.completions.create({
       model: AI_CONFIG.model,
       temperature: AI_CONFIG.temperature,
       max_tokens: options.maxTokens ?? AI_CONFIG.maxTokens,

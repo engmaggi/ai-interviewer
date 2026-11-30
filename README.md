@@ -240,6 +240,28 @@ More detail: [`agent/README.md`](./agent/README.md).
 - **Database:** new migrations in `backend/prisma/migrations/` are applied with
   `npm run db:migrate` (never `prisma migrate dev` / `db push`; see `backend/docs/ARCHITECTURE.md` §11).
 
+### CI/CD (GitHub Actions)
+
+| Workflow | Tests (every pull request, pushes to `main` and `live`) | Deploys, only if the tests passed |
+| --- | --- | --- |
+| `backend.yml` | lint, typecheck, build | push to **`main`** → Render, then waits until `/api/health` reports the commit |
+| `frontend.yml` | lint, typecheck, Jest, build | push to **`live`** → waits for the backend, then `vercel deploy --prod` |
+
+Release: merge to `main` (backend), then `main` into `live` (frontend). The frontend job waits up
+to 30 minutes until the live backend includes every backend change of the commit it deploys.
+
+One-time setup in GitHub → Settings, **before** this reaches `main`:
+
+| Name | Where in GitHub | Value from |
+| --- | --- | --- |
+| `RENDER_BACKEND_URL` | Actions → Variables (repository) | `https://ai-interviewer-5kzg.onrender.com` |
+| `RENDER_DEPLOY_HOOK_URL` | Environment `production-backend` (branch `main` only), secret | Render → Service → Settings → Deploy Hook |
+| `VERCEL_TOKEN` | Environment `production-frontend` (branch `live` only), secret | Vercel → Account Settings → Tokens |
+| `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | Environment `production-frontend`, secret | Vercel → Team / Project → Settings → General |
+
+Render: branch `main`, Auto-Deploy **off**. Vercel: production branch `live`; `frontend/vercel.json`
+stops it from deploying `live` by itself. Migrations and the agent are not automated.
+
 **Order when a change spans the three** (as the attempts feature does): database migration →
 backend on Render (with `AGENT_API_SECRET`) → agent (`lk agent update-secrets --secrets-file
 .env.agent`, then `lk agent deploy`) → frontend on Vercel. The agent's new name
