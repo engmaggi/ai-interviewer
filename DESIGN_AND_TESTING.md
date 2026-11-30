@@ -1,5 +1,20 @@
 # Orbit — Design and Testing
 
+**Jira board:** [ATIJMP project board](https://projectcapstone3.atlassian.net/jira/software/projects/ATIJMP/list?jql=project%20%3D%20ATIJMP%20ORDER%20BY%20cf%5B10019%5D%20ASC)
+
+**Backend URL:** <https://ai-interviewer-5kzg.onrender.com/>
+**Frontend URL:** <https://ai-interviewer-mu-eight.vercel.app/>
+
+
+**Team roles:**
+
+| Member | Responsibilities |
+| --- | --- |
+| Maggi | UI, frontend, IDE and voice API integration |
+| Agwa | Backend, CI/CD and database |
+| Matuwo | Testing, UI and task board |
+| Steve | Question generation and AI model implementation |
+
 Orbit is a developer-assessment platform. A candidate answers an assessment session —
 two coding challenges in a browser IDE and two conceptual questions in writing — then
 talks the answers through with an AI voice interviewer. The session is graded into a level,
@@ -9,7 +24,8 @@ This document covers:
 
 1. **[Design and architecture](#part-1--design-and-architecture)** — the system's structure,
    the decisions behind it, and the software and architectural patterns used.
-2. **Software testing** — added together with the test suite (branch `test`).
+2. **[Software testing](#part-2--software-testing)** — the test strategy, what the tests
+   demonstrate, and what is not tested.
 
 Related, more detailed documents:
 [`README.md`](./README.md) (running and deploying),
@@ -243,4 +259,76 @@ complete before the interview" and "graded ⇔ grade present" are `CHECK` constr
 
 # Part 2 — Software testing
 
-_Added together with the automated test suite on the `test` branch._
+How to run the tests, and what each file contains, is in [`README.md`](./README.md#tests).
+This part explains the strategy, what the tests demonstrate and what they do not.
+
+## 2.1 Strategy
+
+The tests concentrate on rules whose failure would be costly (access control, account
+privacy, answer locking, grading) and run without any external service.
+
+| Level | Location | Tests | What is real | What is replaced |
+| --- | --- | --- | --- | --- |
+| Backend unit | `backend/tests/unit/` | 66 | Schemas, error mapping, HTTP wrapper, agent guard, question selection | Nothing beyond test env values |
+| Backend integration | `backend/tests/integration/` | 54 | Auth: routes, services and the Supabase client. Assessments: the service, plus the session-start (signed-out case) and transcript routes | Supabase's HTTP API, cookies, repositories (database), `aiService` (Groq) |
+| Frontend unit | `client.test.ts`, `schemas.test.ts` | 14 | API client, form-error mapping, form validation | `fetch` |
+| Frontend component | `features/auth/components/*.test.tsx` | 28 | Auth forms and panels, rendered and used as a user would | API calls, router, captcha |
+| **Total** | | **162** | | |
+
+## 2.2 Testing decisions
+
+| # | Decision | Why | Trade-off |
+| --- | --- | --- | --- |
+| T1 | **Backend tests use Node's test runner with `tsx`.** | Both were already available, so no dependency or lockfile change was needed. | The frontend uses Jest, so the repository has two runners. |
+| T2 | **Tests are hermetic.** `support/setup.ts` overrides the env values and makes any unstubbed `fetch` throw. | A test cannot reach the real Supabase or Groq, and needs no secrets in CI. | Behaviour of the real services is not tested. |
+| T3 | **Fakes sit at the edges** (Supabase's HTTP API, repositories, `aiService`). | The code between the route and the edge is the real code, including the Supabase client. | SQL and row-level security are outside the tests. |
+| T4 | **Randomness is injected.** The session picker is checked over 50 seeded shuffles. | Failures are reproducible, and the rules are checked for many orders (D15). | Seeds sample the possible orders; they do not prove every one. |
+| T5 | **Refusals also check for side effects**: where it matters, a rejected request must not call Supabase, the model or the repository. | A correct status code after an incorrect write would otherwise pass. | Tests know which edge would be called. |
+
+## 2.3 Requirements and the tests that check them
+
+| Requirement | Checked by |
+| --- | --- |
+| Nobody can register as an admin or promote themselves through the API | `accountType` is rejected by the schemas, `/register` and `PATCH /api/me` |
+| Registration does not reveal which emails have accounts | New and existing emails get an identical status and body |
+| Session cookies are unreadable to scripts | Login sets only `HttpOnly` cookies |
+| Cross-site requests are refused (§1.6) | Foreign and lookalike origins on POST, PUT, PATCH and DELETE |
+| Admin access is checked on every call | Anonymous, ordinary, deleted and mismatched-session callers are refused by `requireAdmin` |
+| Only the agent can post transcripts (D2) | Wrong, missing or malformed secrets; fails closed when unconfigured |
+| Questions are answered in order, once, and later ones stay hidden (D15) | Skipping, rewriting, concurrent duplicates, hidden prompts |
+| Grading happens once (D3) | Stored report reused; a lost race returns the winner's grade |
+| Bad AI output is never stored (D4) | Five malformed replies: each gives `502` and no write |
+| No interview score without spoken answers | Missing, empty and malformed transcripts |
+| Questions match the candidate's level (D8) | Level floor and fallback, per question type |
+| Internal errors do not leak | Unexpected errors return a generic `500` |
+
+These check the application layer. The database rules behind several of them (D1, D3, §1.6)
+are not exercised (§2.6).
+
+## 2.4 Do the tests detect faults?
+
+Passing tests only show that the code and the tests agree. To check that they fail when they
+should, 24 faults were introduced by hand, one at a time, in a scratch copy of the backend
+(for example: disabling the origin check, skipping the admin check, dropping the captcha
+token, revealing later questions).
+
+| Run | Detected |
+| --- | --- |
+| First | 23 of 24 |
+| After adding a test for the missed fault | That fault was detected too |
+
+The missed fault removed `requireAdmin`'s second session check. This was a manual, selected
+sample, not a mutation-testing tool or a coverage figure, and it covered the backend only.
+
+## 2.5 Continuous integration
+
+Every pull request, and every push to `main` or `live`, runs:
+
+- **Backend:** lint, typecheck, unit and integration tests, build.
+- **Frontend:** lint, typecheck, Jest, build.
+
+Deployment needs these to pass, so a failing test stops the backend deploy to Render
+(`main`) or the frontend deploy to Vercel (`live`).
+
+
+

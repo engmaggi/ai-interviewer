@@ -240,6 +240,48 @@ More detail: [`agent/README.md`](./agent/README.md).
 
 ---
 
+## Tests
+
+```bash
+cd backend
+npm test        # 120 tests
+
+cd ../frontend
+npm test        # 42 tests
+```
+
+No `.env` values are needed: the tests replace Supabase, the database and Groq with fakes.
+
+### Backend (Node's test runner + `tsx`)
+
+| File | Type | Tests | Covers |
+| --- | --- | --- | --- |
+| [`backend/tests/unit/auth.test.ts`](./backend/tests/unit/auth.test.ts) | Unit | 42 | Validation, auth error mapping, voice agent secret |
+| [`backend/tests/unit/http.test.ts`](./backend/tests/unit/http.test.ts) | Unit | 14 | Origin (CSRF) check, error responses, request parsing |
+| [`backend/tests/unit/question-selection.test.ts`](./backend/tests/unit/question-selection.test.ts) | Unit | 10 | Picking session questions, filtering by level |
+| [`backend/tests/integration/auth.test.ts`](./backend/tests/integration/auth.test.ts) | Integration | 29 | Register, login, logout, password reset, `/api/me`, admin guard |
+| [`backend/tests/integration/assessments.test.ts`](./backend/tests/integration/assessments.test.ts) | Integration | 25 | Answer order, grading, transcripts |
+
+Shared helpers: [`setup.ts`](./backend/tests/support/setup.ts) (fake env, cookies and Supabase;
+import it first in every test file) and [`http.ts`](./backend/tests/support/http.ts) (requests and responses).
+
+### Frontend (Jest + Testing Library)
+
+| File | Tests | Covers |
+| --- | --- | --- |
+| [`client.test.ts`](./frontend/src/lib/api/client.test.ts) | 10 | API client and form errors |
+| [`schemas.test.ts`](./frontend/src/features/auth/schemas.test.ts) | 4 | Auth form validation |
+| [`auth-card.test.tsx`](./frontend/src/features/auth/components/auth-card.test.tsx) | 3 | Auth card |
+| [`register-form.test.tsx`](./frontend/src/features/auth/components/register-form.test.tsx) | 6 | Registration form |
+| [`sign-in-form.test.tsx`](./frontend/src/features/auth/components/sign-in-form.test.tsx) | 6 | Sign-in form |
+| [`forgot-password-form.test.tsx`](./frontend/src/features/auth/components/forgot-password-form.test.tsx) | 5 | Forgot-password form |
+| [`verify-email-panel.test.tsx`](./frontend/src/features/auth/components/verify-email-panel.test.tsx) | 5 | Verify-email page |
+| [`sign-out-button.test.tsx`](./frontend/src/features/auth/components/sign-out-button.test.tsx) | 3 | Sign-out button |
+
+Configuration: [`jest.config.ts`](./frontend/jest.config.ts) and [`jest.setup.ts`](./frontend/jest.setup.ts).
+
+---
+
 ## 7. Deploy
 
 - **Vercel (frontend):** Root Directory `frontend`. Set `BACKEND_URL` (the Render API) and the
@@ -255,7 +297,7 @@ More detail: [`agent/README.md`](./agent/README.md).
 
 | Workflow | Tests (every pull request, pushes to `main` and `live`) | Deploys, only if the tests passed |
 | --- | --- | --- |
-| `backend.yml` | lint, typecheck, build | push to **`main`** → Render, then waits until `/api/health` reports the commit |
+| `backend.yml` | lint, typecheck, unit + integration tests, build | push to **`main`** → Render, then waits until `/api/health` reports the commit |
 | `frontend.yml` | lint, typecheck, Jest, build | push to **`live`** → waits for the backend, then `vercel deploy --prod` |
 
 Release: merge to `main` (backend), then `main` into `live` (frontend). The frontend job waits up
