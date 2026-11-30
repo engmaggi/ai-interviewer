@@ -1,9 +1,6 @@
 import "server-only";
 
-import {
-  isAccountType,
-  isTargetSeniority,
-} from "@/lib/constants/user";
+import { isAccountType, isTargetSeniority } from "@/lib/constants/user";
 
 import type { AdminUser } from "../types";
 import {

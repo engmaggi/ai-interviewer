@@ -1,8 +1,9 @@
 # Orbit — Design and Testing
 
-Orbit is a developer-assessment platform: a candidate solves a coding challenge in the
-browser, gets an AI code review, then talks through the solution with an AI voice
-interviewer. The attempt is graded into a level and a competency report.
+Orbit is a developer-assessment platform. A candidate answers an assessment session —
+two coding challenges in a browser IDE and two conceptual questions in writing — then
+talks the answers through with an AI voice interviewer. The session is graded into a level,
+per-question scores and a competency report.
 
 This document covers:
 
@@ -33,7 +34,7 @@ Orbit is a monorepo with three deployable parts and four managed services.
 | --- | --- |
 | Supabase | Authentication (email + password, cookie sessions) and PostgreSQL |
 | LiveKit Cloud | WebRTC voice rooms and hosting the agent |
-| Groq | AI code review, grading, and the agent's speech-to-text, LLM and text-to-speech |
+| Groq | Grading, and the agent's speech-to-text, LLM and text-to-speech |
 | Cloudflare Turnstile | Captcha on sign-up and sign-in (enforced by Supabase) |
 
 ```mermaid
@@ -44,7 +45,7 @@ flowchart LR
   UI -- "pages, /livekit/token" --> FE[Frontend server<br/>Vercel]
   FE -- "/api/* rewrite<br/>(same origin, cookies)" --> BE[Backend API<br/>Render]
   BE --> DB[(Supabase Postgres<br/>RLS)]
-  BE --> GROQ[Groq<br/>review · grading]
+  BE --> GROQ[Groq<br/>grading]
   UI <-- "WebRTC audio" --> LK[LiveKit Cloud room]
   AG[Voice agent<br/>LiveKit Cloud] <-- "audio + data" --> LK
   AG --> GROQ2[Groq<br/>STT · LLM · TTS]
@@ -62,26 +63,32 @@ sequenceDiagram
   participant LK as LiveKit room
   participant AG as Voice agent
 
-  C->>FE: Submit code (IDE)
-  FE->>BE: POST /api/assessments/submit {questionId, code}
-  BE->>DB: read question (bank)
-  BE->>BE: AI code review (Groq)
-  BE->>DB: INSERT attempt (code, score, follow-up)
-  BE-->>FE: attemptId, review, follow-up
-  FE->>FE: room token (attemptId, follow-up, dispatch "orbit-interviewer")
+  C->>FE: Start a session
+  FE->>BE: POST /api/assessment-sessions {domain, topic?}
+  BE->>DB: read the question pool (level rule for official)
+  BE->>DB: INSERT session + 4 questions (2 coding, 2 conceptual)
+  BE-->>FE: session (first question visible)
+  loop each question, in order
+    C->>FE: answer (code in the IDE, or text)
+    FE->>BE: POST /api/assessment-sessions/{id}/answers {position, answer}
+    BE->>DB: lock the answer (next question becomes visible)
+  end
+  FE->>FE: room token (sessionId, dispatch "orbit-interviewer")
   FE->>LK: join room
   LK->>AG: dispatch agent
-  AG->>C: asks the review's follow-up, then adaptive follow-ups
-  loop after each answer
-    AG->>BE: POST /api/agent/attempts/{id}/transcript
+  AG->>BE: GET /api/agent/sessions/{id}
+  BE-->>AG: questions + written answers
+  AG->>C: 3 follow-ups across the answers
+  loop after each spoken answer
+    AG->>BE: POST /api/agent/sessions/{id}/transcript
     BE->>DB: UPDATE transcript
   end
   C->>FE: See your results
-  FE->>BE: POST /api/assessments/evaluate {attemptId}
-  BE->>DB: read code, review, transcript
+  FE->>BE: POST /api/assessment-sessions/{id}/evaluate
+  BE->>DB: read answers + transcript
   BE->>BE: grade (Groq, validated JSON)
   BE->>DB: UPDATE status = graded, level, report
-  BE-->>FE: level + competency report
+  BE-->>FE: level, per-question scores, competency report
 ```
 
 ## 1.2 Architectural style
@@ -110,9 +117,9 @@ The table below records the decisions behind the assessment features.
 
 | # | Decision | Why | Alternatives considered |
 | --- | --- | --- | --- |
-| D1 | **The server owns every assessment record** (`assessment_attempts`). The browser sends only ids and code; it never sends scores, transcripts or levels. | An assessment must not be forgeable. Postgres grants candidates `SELECT` on their own rows only; inserts and updates come from the server after validation. | Keeping the attempt in the browser (`sessionStorage`) and posting all evidence to a grading endpoint — simple, but any field could be edited in DevTools. |
-| D2 | **The voice agent posts the transcript to the backend**, authenticated with a shared secret (`AGENT_API_SECRET`, constant-time comparison). | The agent heard the answers, so it is the trustworthy source. Secrets stay server-side. | Relaying the transcript through the browser (tamperable); letting the agent write to the database directly (a second writer with database credentials). |
-| D3 | **Grading is idempotent and final.** `evaluate` grades once and stores the report; later calls return it. Writes are conditional on the attempt's status (`submitted → interviewing → graded`), and a `CHECK` constraint makes a half-graded row impossible. | Refreshing the results page must not re-grade (cost, and a different result). Concurrent requests must not overwrite each other. | Grading on every view; locking rows. |
+| D1 | **The server owns every assessment record** (`assessment_sessions`, `assessment_session_questions`). The browser sends ids and answers; it never sends scores, transcripts or levels. | An assessment must not be forgeable. Postgres grants candidates `SELECT` on their own rows only; inserts and updates come from the server after validation. | Keeping the session in the browser (`sessionStorage`) and posting all evidence to a grading endpoint — simple, but any field could be edited in DevTools. |
+| D2 | **The voice agent reads the answers from, and posts the transcript to, the backend**, authenticated with a shared secret (`AGENT_API_SECRET`, constant-time comparison). The room token carries only the session id. | The agent heard the spoken answers, so it is the trustworthy source; the written answers come from the database, not the browser. Secrets stay server-side. | Relaying the transcript through the browser (tamperable); letting the agent write to the database directly (a second writer with database credentials). |
+| D3 | **Grading is idempotent and final.** `evaluate` grades once and stores the report; later calls return it. Writes are conditional on the session's status (`answering → interviewing → graded`), and `CHECK` constraints make a half-graded session impossible. | Refreshing the results page must not re-grade (cost, and a different result). Concurrent requests must not overwrite each other. | Grading on every view; locking rows. |
 | D4 | **AI output is validated, and failures fail closed.** Groq is called in JSON mode; replies are parsed with Zod. An unreadable review or grade returns `502` and stores nothing. | A made-up `0/100` would count against the candidate. Validation keeps the stored report's shape stable for the UI. | Trusting free-text model output; falling back to default scores. |
 | D5 | **Voice on LiveKit Cloud + a Python LiveKit Agents worker**, hosted on LiveKit Cloud. | WebRTC rooms, turn detection and agent dispatch are built in. The agent is a long-running worker with no inbound HTTP, which a free web-service tier (Render) puts to sleep; LiveKit hosts agents directly. | Running the agent inside the backend container or as a Render web service (sleeps, no free background workers). |
 | D6 | **Agent region `us-east`, chosen by measurement.** Groq's responses carry `x-groq-region: dls` (Dallas). Each interview turn makes ~3 sequential Groq calls, so the agent sits next to Groq rather than next to the candidate. | Latency between turns matters more than the one-way audio path, which LiveKit relays over its own network. | `me-central` (closest to candidates, ~200 ms more per Groq round trip). |
@@ -124,6 +131,7 @@ The table below records the decisions behind the assessment features.
 | D12 | **Design system from Figma tokens** (`globals.css`: colours, radii, type scale) with shadcn/ui primitives, and every screen responsive mobile-first (mobile < 640 px, tablet 640–1023 px, desktop ≥ 1024 px, following the Figma responsive frames). | One visual language; components compose instead of being restyled per screen. | Ad-hoc styles per page. |
 | D13 | **Server state through TanStack Query; forms through react-hook-form + Zod.** | Caching, retries and loading/error states are handled consistently; the same Zod schemas validate input on both sides. | Hand-written `useEffect` fetching. |
 | D14 | **Two env files per app.** `.env` holds the full deployment set (pasted into the hosting dashboard), `.env.local` holds local overrides (for example `BACKEND_URL=http://localhost:3001`). Both are git-ignored; `.env.example` lists every variable. | Everyone shares the same deployment values while each machine keeps its own local ones. Secrets never enter git. | One shared file with secrets committed; per-developer copies that drift. |
+| D15 | **An assessment is a session of several questions, not one.** The backend picks 2 coding challenges + 2 conceptual questions (different topics where possible; a practice topic card puts its topic first), answered strictly in order with each answer locked once saved, then one voice interview and one grade. Practice and the official interview share the structure; only official sessions set the level. | One question is too little evidence for a level. Mixing code and concepts covers more competencies; locking answers in order makes it an exam rather than a scratchpad. The picker is a pure function (`pick-questions.ts`) with an injectable random source, so it can be tested deterministically. | One coding question per assessment; letting candidates choose their questions; free navigation between questions. |
 
 ## 1.4 Software and architectural patterns used
 
@@ -131,15 +139,15 @@ The table below records the decisions behind the assessment features.
 | --- | --- | --- |
 | **Layered architecture** (route → service → repository → database) | `backend/src/app/**/route.ts`, `modules/*/*.service.ts`, `modules/*/*.repository.ts` | Each layer has one job; dependencies point downward. Routes hold no business rules, services hold no SQL. |
 | **Repository** | `assessments.repository.ts`, `questions.repository.ts`, `profiles.repository.ts` | Hides Prisma behind intention-revealing methods (`saveTranscript`, `saveGrade`, `latestOfficialLevel`). |
-| **Service layer** | `assessments.service.ts`, `questions.service.ts` | Orchestrates use cases (submit, record transcript, evaluate) and owns business rules. |
+| **Service layer** | `assessments.service.ts`, `questions.service.ts` | Orchestrates use cases (start a session, save an answer, record the transcript, evaluate) and owns business rules. |
 | **Guard / interceptor** | `route()` wrapper (errors → JSON, CSRF origin check), `requireUser`, `requireAdmin`, `requireAgent`, frontend `proxy.ts` | Cross-cutting checks in one place instead of in every handler. |
 | **Schema validation at the boundary (DTOs)** | Zod schemas in `*.schemas.ts`, model-output schemas | Every request body, query, route param and AI reply is validated before use. |
 | **Facade / adapter** | `aiService` (Groq), `lib/api/client.ts` (fetch + error mapping), `useLiveKitRoom` (LiveKit room API) | Wraps third-party APIs behind small, app-specific interfaces. |
-| **Strategy** | `getSandboxSetup(question)` picks a sandbox strategy per topic | Adding a question type means adding a strategy, not editing every caller. |
-| **State machine** | Attempt status `submitted → interviewing → graded`; voice status (`connecting`, `listening`, `speaking`, …); agent presence (`waiting`, `present`, `left`) | Explicit states make illegal transitions impossible (enforced in SQL for attempts). |
+| **Strategy** | `getSandboxSetup(question)` picks a sandbox strategy per topic; the session picker chooses per kind (coding / conceptual) | Adding a question type means adding a strategy, not editing every caller. |
+| **State machine** | Session status `answering → interviewing → graded`, answers locked in order; voice status (`connecting`, `listening`, `speaking`, …); agent presence (`waiting`, `present`, `left`) | Explicit states make illegal transitions impossible (enforced in SQL for sessions). |
 | **Idempotency + conditional writes** | `evaluate` returns the stored grade; `updateMany … where status …` | Safe retries and no lost updates without locks. |
 | **Observer / publish–subscribe** | LiveKit room events and participant attributes (progress `orbit.turn`), text streams (live captions), TanStack Query subscriptions, `useSyncExternalStore` over `sessionStorage` | Components react to external state changes instead of polling. |
-| **Container / presentational components** | `ResultsView` (presentational) used by `ResultsScreen` (one attempt) and `SkillProfileScreen` (latest attempt) | One view, two data sources, no duplicated UI. |
+| **Container / presentational components** | `ResultsView` (presentational) used by `ResultsScreen` (one session) and `SkillProfileScreen` (latest graded interview) | One view, two data sources, no duplicated UI. |
 | **Custom hooks** | `useLiveKitRoom`, `useAudioLevels`, `useAgentJoinTimeout`, `useStartVoiceInterview`, `useAssessmentReport` | Stateful logic separated from markup and reused across screens. |
 | **Composition** | shadcn `Card`, `Button`, `Badge` composed into feature cards | Screens are built from primitives instead of one-off variants. |
 | **Single source of truth** | `resolveInterviewLevel` (effective level), design tokens, `question-fixtures.ts`, `.env.example` | Each rule or value is defined once. |
@@ -154,8 +162,9 @@ mirrors them.
 
 ```mermaid
 erDiagram
-  profiles ||--o{ assessment_attempts : "takes"
-  questions ||--o{ assessment_attempts : "answered in"
+  profiles ||--o{ assessment_sessions : "takes"
+  assessment_sessions ||--|{ assessment_session_questions : "contains"
+  questions ||--o{ assessment_session_questions : "asked as"
   competencies ||--o{ questions : "measured by"
   developer_roles ||--o{ profiles : "role"
 
@@ -171,27 +180,33 @@ erDiagram
     assessment_domain assessment_domain "practice | official | behavioural"
     question_topic topic
     proficiency_level target_proficiency
-    text starter_code
   }
-  assessment_attempts {
+  assessment_sessions {
     uuid id PK
     uuid user_id FK
+    assessment_domain assessment_domain "official | practice"
+    question_topic focus_topic "practice topic card"
+    session_status status "answering | interviewing | graded"
+    jsonb interview_transcript
+    assessed_level assessed_level "junior ... senior"
+    smallint overall_score
+    smallint answers_score
+    jsonb report
+  }
+  assessment_session_questions {
+    uuid session_id PK, FK
+    smallint position PK
     text question_id FK
     int question_version FK
-    assessment_domain assessment_domain
-    attempt_status status "submitted | interviewing | graded"
-    text candidate_code
-    smallint code_score
-    jsonb interview_transcript
-    assessed_level assessed_level "junior … senior"
-    smallint overall_score
-    jsonb report
+    text answer "code or text, locked once set"
+    timestamptz answered_at
   }
 ```
 
-Security rules on `assessment_attempts`: `REVOKE ALL` from client roles, `GRANT SELECT` to
-`authenticated`, RLS policy `user_id = auth.uid()`, no insert/update/delete grants. Score
-ranges, the transcript shape and the "graded ⇔ grade present" rule are `CHECK` constraints.
+Security rules on both session tables: `REVOKE ALL` from client roles, `GRANT SELECT` to
+`authenticated`, RLS so a candidate sees only their own sessions (and the questions of those
+sessions), no insert/update/delete grants. Score ranges, the transcript shape, "answers are
+complete before the interview" and "graded ⇔ grade present" are `CHECK` constraints.
 
 ## 1.6 Security summary
 
@@ -214,8 +229,9 @@ ranges, the transcript shape and the "graded ⇔ grade present" rule are `CHECK`
 - **Ending early.** If a candidate ends the interview while the last answer is still being
   stored, that answer may be missing from the grade.
 - **Room tokens trust their metadata.** `/livekit/token` requires sign-in but does not check
-  that the `attemptId` belongs to the caller. Attempt ids are random UUIDs and graded attempts
-  cannot change, so the risk is low; verifying ownership is a planned hardening.
+  that the `sessionId` belongs to the caller. Session ids are random UUIDs, the agent only
+  reads sessions that are in their interview, and graded sessions cannot change, so the risk
+  is low; verifying ownership is a planned hardening.
 - **Question extras live in the frontend** (`question-fixtures.ts`) until the question bank
   has columns for them.
 - **Interview coverage.** All official coding challenges are currently `proficient`, so a

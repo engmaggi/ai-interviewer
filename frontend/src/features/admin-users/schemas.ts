@@ -1,9 +1,6 @@
 import { z } from "zod";
 
-import {
-  ACCOUNT_TYPES,
-  MAX_YEARS_OF_EXPERIENCE,
-} from "@/lib/constants/user";
+import { ACCOUNT_TYPES, MAX_YEARS_OF_EXPERIENCE } from "@/lib/constants/user";
 import {
   displayNameSchema,
   emailSchema,

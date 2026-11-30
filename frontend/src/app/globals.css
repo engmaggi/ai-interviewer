@@ -50,6 +50,13 @@
   --sidebar-border: #3b404f;
   --sidebar-avatar: #574ab8;
 
+  /* Landing page (Figma "Orbit Landing Page"): text over a dark photo */
+  --landing-backdrop: #050713;
+  --landing-overlay: rgb(5 7 19 / 0.6);
+  --landing-eyebrow: #c4b5fd;
+  --landing-tagline: #c8c5e8;
+  --landing-quote: #d7d9e8;
+
   /* Radius scale: 6 / 10 / 14 / 20 / full */
   --radius: 14px;
 }
@@ -86,6 +93,11 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-avatar: var(--sidebar-avatar);
+  --color-landing-backdrop: var(--landing-backdrop);
+  --color-landing-overlay: var(--landing-overlay);
+  --color-landing-eyebrow: var(--landing-eyebrow);
+  --color-landing-tagline: var(--landing-tagline);
+  --color-landing-quote: var(--landing-quote);
 
   --radius-sm: 6px;
   --radius-control: 8px; /* buttons and inputs */

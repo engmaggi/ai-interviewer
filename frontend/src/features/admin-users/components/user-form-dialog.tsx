@@ -22,10 +22,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { passwordSchema } from "@/features/auth/schemas";
-import {
-  ACCOUNT_TYPES,
-  ACCOUNT_TYPE_LABELS,
-} from "@/lib/constants/user";
+import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABELS } from "@/lib/constants/user";
 
 import { createUserAction, updateUserAction } from "../actions";
 import { userFormSchema, type UserFormValues } from "../schemas";

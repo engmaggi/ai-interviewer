@@ -5,11 +5,11 @@ Monorepo for Orbit: a coding assessment with an AI voice follow-up interview.
 | Part | Path | What it does | Hosted on |
 | --- | --- | --- | --- |
 | Frontend (Next.js) | [`frontend/`](./frontend) | UI, code IDE, voice screen, LiveKit room tokens (`/livekit/token`) | Vercel |
-| Backend (Next.js API) | [`backend/`](./backend) | Auth, question bank, AI code review and grading (`/api/*`) | Render |
+| Backend (Next.js API) | [`backend/`](./backend) | Auth, question bank, assessment sessions and AI grading (`/api/*`) | Render |
 | Voice agent (Python) | [`agent/`](./agent) | Joins the LiveKit room and runs the spoken interview | LiveKit Cloud (`us-east`) |
 
 External services: **Supabase** (auth + Postgres), **LiveKit Cloud** (voice rooms + agent
-hosting), **Groq** (code review, grading, and the agent's speech-to-text, LLM and text-to-speech).
+hosting), **Groq** (grading, and the agent's speech-to-text, LLM and text-to-speech).
 
 Design decisions, architectural patterns and testing are documented in
 [`DESIGN_AND_TESTING.md`](./DESIGN_AND_TESTING.md).
@@ -20,21 +20,27 @@ Browser ──► Frontend :3000 ──(/api/* rewrite)──► Backend :3001 �
    └──── audio ────► LiveKit Cloud room ◄──── Voice agent ──► Groq
 ```
 
-The interview flow: pick a challenge (`/practice` or `/assessments/playground`) → Submit →
-AI code review → voice interview (`/assessments/voice-interview`) → results
-(`/assessments/results/<attemptId>`).
+The flow: start a **session** — the interview assessment (`/assessments`) or a practice
+topic (`/practice`). The backend picks **2 coding challenges + 2 conceptual questions**;
+the candidate answers them in order (code in the IDE, concepts in writing; each answer is
+locked once saved) → one voice interview about all the answers
+(`/assessments/voice-interview/<sessionId>`) → one grade
+(`/assessments/results/<sessionId>`). The latest graded interview is the **Skill profile**.
 
-Every submission is an **attempt** stored in `assessment_attempts` (Supabase). The server
-is its only writer, so nothing a candidate edits in the browser reaches the grade:
+Sessions are stored in `assessment_sessions` + `assessment_session_questions` (Supabase).
+The server is their only writer, so nothing a candidate edits in the browser reaches the grade:
 
 | Step | Who writes it | Endpoint |
 | --- | --- | --- |
-| Code + AI code review (creates the attempt) | backend | `POST /api/assessments/submit` → returns `attemptId` |
-| Spoken answers | the voice agent (shared secret) | `POST /api/agent/attempts/{id}/transcript` |
-| Level + report (graded once, then stored) | backend | `POST /api/assessments/evaluate` |
+| Start: pick the questions | backend | `POST /api/assessment-sessions` `{ domain, topic? }` |
+| Each answer, in order (locked) | backend | `POST /api/assessment-sessions/{id}/answers` |
+| The interview reads the answers | the voice agent (shared secret) | `GET /api/agent/sessions/{id}` |
+| Spoken answers | the voice agent (shared secret) | `POST /api/agent/sessions/{id}/transcript` |
+| Level + report (graded once, then stored) | backend | `POST /api/assessment-sessions/{id}/evaluate` |
 
-Interview (official) questions are picked for the candidate's latest **assessed** level,
-or their registration target before their first graded interview.
+Interview (official) questions are picked for the candidate's latest **assessed** level and
+above, or their registration target before their first graded interview. Practice is open
+to every level and never changes the assessed level.
 
 ---
 
@@ -104,7 +110,7 @@ In `backend/.env.local`, besides the Supabase/database values:
 
 | Variable | Why |
 | --- | --- |
-| `GROQ_API_KEY` | AI code review (`/api/assessments/submit`) and grading (`/api/assessments/evaluate`) |
+| `GROQ_API_KEY` | AI grading of sessions (`/api/assessment-sessions/{id}/evaluate`) |
 | `ALLOWED_ORIGINS=http://localhost:3000` | Local only. The CSRF check otherwise rejects the local frontend with **"Cross-origin requests are not allowed."** Never set `localhost` on Render. |
 
 > Use `.env.local`: `npm run questions:import` and `npm run db:verify` read that file.
@@ -205,13 +211,15 @@ More detail: [`agent/README.md`](./agent/README.md).
 1. Backend (§2) and frontend (§3) running, and the agent that matches `LIVEKIT_AGENT_NAME`:
    your local `python agent.py dev` (§4.3), or the deployed one (`lk agent status`).
 2. Sign in at <http://localhost:3000>.
-3. Open **Practice** (sidebar) or **Assessments → Open code IDE playground**, pick a challenge,
-   write a solution, **Submit**.
-4. The voice interview opens. Allow the microphone. The first interview after the agent has
-   been idle can take **10–20 s** to start (free plan cold start); the screen waits 30 s before
-   saying the interviewer hasn't joined.
-5. Answer the questions (wait for each question to finish — speech during the interviewer's
-   turn is ignored). Then **See your results**.
+3. **Assessments → Start assessment** (questions for your level), or **Practice** → a topic
+   card. Answer the 4 questions in order: code in the IDE, concepts in the text box; each
+   **Save and continue** locks that answer.
+4. After the last answer, **Start the voice interview** and allow the microphone. The first
+   interview after the agent has been idle can take **10–20 s** to start (free plan cold
+   start); the screen waits 30 s before saying the interviewer hasn't joined.
+5. Answer the three follow-ups (wait for each question to finish — speech during the
+   interviewer's turn is ignored). Then **See your results**. Official sessions also update
+   **Skill profile**.
 
 ---
 
@@ -243,7 +251,7 @@ More detail: [`agent/README.md`](./agent/README.md).
 - **Database:** new migrations in `backend/prisma/migrations/` are applied with
   `npm run db:migrate` (never `prisma migrate dev` / `db push`; see `backend/docs/ARCHITECTURE.md` §11).
 
-**Order when a change spans the three** (as the attempts feature does): database migration →
+**Order when a change spans the three** (as the sessions feature does): database migration →
 backend on Render (with `AGENT_API_SECRET`) → agent (`lk agent update-secrets --secrets-file
 .env.agent`, then `lk agent deploy`) → frontend on Vercel. The agent's new name
 (`orbit-interviewer`) only receives rooms from a frontend that sends it.

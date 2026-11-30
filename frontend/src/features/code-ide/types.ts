@@ -26,14 +26,3 @@ export type SandpackFiles = Record<
   | string
   | { code: string; active?: boolean; hidden?: boolean; readOnly?: boolean }
 >;
-
-/** `POST /api/assessments/submit` result: AI review of the code, and the attempt it started. */
-export type CodingAssessmentResult = {
-  attemptId: string;
-  questionId: string;
-  /** 0–100. */
-  score: number;
-  feedback: string;
-  /** One adaptive follow-up question, asked first by the voice interviewer. */
-  followUp: string;
-};

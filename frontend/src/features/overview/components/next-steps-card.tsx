@@ -19,23 +19,30 @@ export function NextStepsCard({ steps }: { steps: NextStep[] }) {
 
       <ol className="flex flex-col gap-5">
         {steps.map((step, index) => (
-          <li key={step.title} className="flex items-start gap-3.5">
-            <span
-              aria-hidden
-              className={cn(
-                "flex size-[34px] shrink-0 items-center justify-center rounded-md text-label-sm",
-                MARKER_TONE_CLASSES[step.tone],
-              )}
+          <li key={step.title}>
+            <Link
+              href={step.href}
+              className="group flex items-start gap-3.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
             >
-              {String(index + 1).padStart(2, "0")}
-            </span>
+              <span
+                aria-hidden
+                className={cn(
+                  "flex size-[34px] shrink-0 items-center justify-center rounded-md text-label-sm",
+                  MARKER_TONE_CLASSES[step.tone],
+                )}
+              >
+                {String(index + 1).padStart(2, "0")}
+              </span>
 
-            <div className="min-w-0">
-              <p className="text-label-md">{step.title}</p>
-              <p className="text-label-sm text-muted-foreground">
-                {step.description}
-              </p>
-            </div>
+              <div className="min-w-0">
+                <p className="text-label-md group-hover:text-primary group-hover:underline">
+                  {step.title}
+                </p>
+                <p className="text-label-sm text-muted-foreground">
+                  {step.description}
+                </p>
+              </div>
+            </Link>
           </li>
         ))}
       </ol>

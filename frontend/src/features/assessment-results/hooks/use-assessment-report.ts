@@ -2,16 +2,16 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { evaluateAttempt } from "../api";
+import { evaluateSession } from "../api";
 
 /**
- * The attempt's report. The first visit grades it (a few seconds); after that
+ * The session's report. The first visit grades it (a few seconds); after that
  * the backend returns the stored report, so a refresh never grades again.
  */
-export function useAssessmentReport(attemptId: string) {
+export function useAssessmentReport(sessionId: string) {
   const evaluation = useQuery({
-    queryKey: ["assessment-report", attemptId],
-    queryFn: () => evaluateAttempt(attemptId),
+    queryKey: ["assessment-report", sessionId],
+    queryFn: () => evaluateSession(sessionId),
     staleTime: Infinity,
     retry: false,
   });

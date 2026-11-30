@@ -53,7 +53,7 @@ model Profile {
 
   role          DeveloperRole @relation(fields: [developerRole], references: [code])
   auditActions  AuditLog[]
-  attempts      AssessmentAttempt[]
+  sessions      AssessmentSession[]
 
   @@index([accountType])
   @@index([developerRole])
@@ -184,7 +184,7 @@ model Question {
   updatedAt                DateTime            @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   competency Competency          @relation(fields: [competencyId], references: [competencyId])
-  attempts   AssessmentAttempt[]
+  sessionQuestions AssessmentSessionQuestion[]
 
   @@id([questionId, version])
   @@index([assessmentDomain, topic])
@@ -192,14 +192,14 @@ model Question {
   @@map("questions")
 }
 
-// ── Assessment attempts (see migrations/20261130000000_assessment_attempts) ──────
+// ── Assessment sessions (see migrations/20261201000000_assessment_sessions) ──────
 
-enum AttemptStatus {
-  submitted
+enum SessionStatus {
+  answering
   interviewing
   graded
 
-  @@map("attempt_status")
+  @@map("session_status")
 }
 
 enum AssessedLevel {
@@ -212,33 +212,46 @@ enum AssessedLevel {
   @@map("assessed_level")
 }
 
-/// One coding submission + its voice interview + its grade. Written only by the server.
-model AssessmentAttempt {
+/// Auto-picked questions answered in order, one voice interview, one grade. Server-written.
+model AssessmentSession {
   id                  String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId              String           @map("user_id") @db.Uuid
-  questionId          String           @map("question_id")
-  questionVersion     Int              @map("question_version")
   assessmentDomain    AssessmentDomain @map("assessment_domain")
-  status              AttemptStatus    @default(submitted)
-  candidateCode       String           @map("candidate_code")
-  codeScore           Int              @map("code_score") @db.SmallInt
-  codeFeedback        String           @map("code_feedback")
-  firstFollowUp       String?          @map("first_follow_up")
+  focusTopic          QuestionTopic?   @map("focus_topic")
+  status              SessionStatus    @default(answering)
   /// [{ question, answer }, ...] posted by the voice agent.
   interviewTranscript Json             @default("[]") @map("interview_transcript")
   assessedLevel       AssessedLevel?   @map("assessed_level")
   overallScore        Int?             @map("overall_score") @db.SmallInt
+  answersScore        Int?             @map("answers_score") @db.SmallInt
   interviewScore      Int?             @map("interview_score") @db.SmallInt
   /// The full results-page report.
   report              Json?
   createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  answersCompletedAt  DateTime?        @map("answers_completed_at") @db.Timestamptz(6)
   gradedAt            DateTime?        @map("graded_at") @db.Timestamptz(6)
 
-  user     Profile  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  question Question @relation(fields: [questionId, questionVersion], references: [questionId, version], onUpdate: Cascade, map: "assessment_attempts_question_fkey")
+  user      Profile                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questions AssessmentSessionQuestion[]
 
-  @@index([userId, createdAt(sort: Desc)], map: "assessment_attempts_user_created_idx")
-  @@index([questionId, questionVersion], map: "assessment_attempts_question_idx")
-  @@map("assessment_attempts")
+  @@index([userId, createdAt(sort: Desc)], map: "assessment_sessions_user_created_idx")
+  @@map("assessment_sessions")
+}
+
+/// One question of a session, in order, with the candidate's locked answer.
+model AssessmentSessionQuestion {
+  sessionId       String    @map("session_id") @db.Uuid
+  position        Int       @db.SmallInt
+  questionId      String    @map("question_id")
+  questionVersion Int       @map("question_version")
+  answer          String?
+  answeredAt      DateTime? @map("answered_at") @db.Timestamptz(6)
+
+  session  AssessmentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  question Question          @relation(fields: [questionId, questionVersion], references: [questionId, version], onUpdate: Cascade, map: "assessment_session_questions_question_fkey")
+
+  @@id([sessionId, position], map: "assessment_session_questions_pkey")
+  @@index([questionId, questionVersion], map: "assessment_session_questions_question_idx")
+  @@map("assessment_session_questions")
 }

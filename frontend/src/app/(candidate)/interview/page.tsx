@@ -162,8 +162,8 @@ export default function InterviewPage() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">AI Interview</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Practise with real questions and answer a short series of
-          AI-generated follow-up questions based on your answers.
+          Practise with real questions and answer a short series of AI-generated
+          follow-up questions based on your answers.
         </p>
       </header>
 
@@ -227,7 +227,7 @@ export default function InterviewPage() {
 
           <div>
             <h2 className="text-xl font-semibold">{currentQuestion.title}</h2>
-            <p className="mt-3 whitespace-pre-wrap text-sm leading-7">
+            <p className="mt-3 text-sm leading-7 whitespace-pre-wrap">
               {currentQuestion.prompt}
             </p>
           </div>
@@ -237,7 +237,7 @@ export default function InterviewPage() {
               <p className="mb-2 text-xs font-medium text-muted-foreground">
                 Example
               </p>
-              <pre className="whitespace-pre-wrap text-sm">
+              <pre className="text-sm whitespace-pre-wrap">
                 {currentQuestion.visibleExample}
               </pre>
             </div>
@@ -277,7 +277,9 @@ export default function InterviewPage() {
                   }`}
                 >
                   <p className="mb-1 text-xs font-medium text-muted-foreground">
-                    {message.role === "candidate" ? "Your answer" : "Interviewer"}
+                    {message.role === "candidate"
+                      ? "Your answer"
+                      : "Interviewer"}
                   </p>
                   <p className="whitespace-pre-wrap">{message.text}</p>
                 </div>
@@ -342,4 +344,4 @@ export default function InterviewPage() {
       )}
     </main>
   );
-}
+}
