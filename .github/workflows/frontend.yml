@@ -1,0 +1,79 @@
+name: Frontend CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main, live]
+
+permissions:
+  contents: read
+
+# Pull requests: a new push cancels the outdated run. Pushes: runs of a branch go one at a
+# time, so an older commit can never finish its tests late and deploy over a newer one.
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Frontend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - name: Typecheck
+        run: npx next typegen && npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+
+  deploy:
+    name: Deploy to Vercel (live)
+    needs: test # runs only if every step above passed
+    if: github.event_name == 'push' && github.ref == 'refs/heads/live'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production-frontend
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # wait-for-backend.sh compares commits
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check configuration
+        run: |
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name is missing from the 'production-frontend' environment."
+              exit 1
+            fi
+          done
+      # The new frontend may need API routes that only the new backend has.
+      - name: Wait for the backend on Render
+        run: bash .github/scripts/wait-for-backend.sh
+        env:
+          BACKEND_URL: ${{ vars.RENDER_BACKEND_URL }}
+      # From the repository root, because the Vercel project's Root Directory is `frontend`.
+      # Built on Vercel (not --prebuilt): its secret variables cannot be read from CI.
+      # The CLI waits for the build and fails this job if it fails.
+      - name: Deploy
+        run: npx --yes "vercel@$VERCEL_CLI_VERSION" deploy --prod --yes --token="$VERCEL_TOKEN"
+        env:
+          VERCEL_CLI_VERSION: "68.0.0"

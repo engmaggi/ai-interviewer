@@ -379,6 +379,8 @@ export function useLiveKitRoom({
 
   useEffect(() => {
     if (!enabled) return;
+    // Joining the room is the effect's purpose; its state changes report that connection.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void connect();
 
     return () => {

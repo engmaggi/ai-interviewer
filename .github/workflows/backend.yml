@@ -1,0 +1,83 @@
+name: Backend CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main, live]
+
+permissions:
+  contents: read
+
+# See frontend.yml.
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci # also generates the Prisma client
+      - run: npm run lint
+      - name: Typecheck
+        run: npx next typegen && npm run typecheck
+      - name: Unit tests
+        run: npm test --if-present # the backend has none yet
+      - run: npm run build
+
+  deploy:
+    name: Deploy to Render (main)
+    needs: test # runs only if every step above passed
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production-backend
+    steps:
+      # `ref` deploys exactly the tested commit (and turns off Render's own auto-deploy).
+      - name: Trigger deploy
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::error::Secret RENDER_DEPLOY_HOOK_URL is missing from the 'production-backend' environment."
+            exit 1
+          fi
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 60 \
+            --request POST --get --data-urlencode "ref=$GITHUB_SHA" "$RENDER_DEPLOY_HOOK_URL") || status=error
+          echo "Render answered $status"
+          case "$status" in 200|201|202) ;; *) echo "::error::Render did not accept the deploy."; exit 1 ;; esac
+
+      # The hook only starts the deploy. Wait until the live API reports this commit.
+      - name: Wait until this commit is live
+        env:
+          BACKEND_URL: ${{ vars.RENDER_BACKEND_URL }}
+        run: |
+          if [ -z "$BACKEND_URL" ]; then
+            echo "::error::Repository variable RENDER_BACKEND_URL is missing."
+            exit 1
+          fi
+          deadline=$((SECONDS + 1200))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            live=$(curl --silent --fail --max-time 60 "${BACKEND_URL%/}/api/health" | jq -r '.data.commit // empty') || live=""
+            if [ "$live" = "$GITHUB_SHA" ]; then
+              echo "Live: $live"
+              exit 0
+            fi
+            echo "Waiting (live commit: ${live:-unknown})"
+            sleep 15
+          done
+          echo "::error::This commit is not live after 20 minutes. Check the deploy log on Render."
+          exit 1
