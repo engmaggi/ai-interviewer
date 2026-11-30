@@ -16,15 +16,27 @@ export type CompetencyScore = {
   level: number;
 };
 
-/** `POST /api/assessments/evaluate` result. */
+/** One question's grade on the results page. */
+export type QuestionScore = {
+  position: number;
+  title: string;
+  kind: "coding" | "conceptual";
+  /** 0–100. */
+  score: number;
+  feedback: string;
+};
+
+/** A graded session (`POST /api/assessment-sessions/{id}/evaluate`). */
 export type AssessmentReport = {
-  attemptId: string;
-  questionId: string;
+  sessionId: string;
+  domain: "official" | "practice";
   assessedLevel: AssessedLevel;
   overallScore: number;
-  codeScore: number;
+  /** Average of the written answers (code and text). */
+  answersScore: number;
   /** null when the candidate gave no spoken answers. */
   interviewScore: number | null;
+  questionScores: QuestionScore[];
   competencies: CompetencyScore[];
   strengths: string[];
   gaps: string[];

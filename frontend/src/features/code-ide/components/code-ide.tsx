@@ -30,6 +30,8 @@ export type CodeIdeProps = {
   onSubmit?: SubmitHandler;
   /** Shown after a successful submit. */
   submittedMessage?: string;
+  /** Label of the submit button. */
+  submitLabel?: string;
 };
 
 type SubmitHandler = (
@@ -47,7 +49,8 @@ const EDITOR_HEIGHT = 420;
 export function CodeIde({
   question,
   onSubmit,
-  submittedMessage = "Solution submitted — opening your AI interview…",
+  submittedMessage = "Solution submitted.",
+  submitLabel = "Submit solution",
 }: CodeIdeProps) {
   const setup = getSandboxSetup(question);
   const [resetKey, setResetKey] = useState(0);
@@ -91,6 +94,7 @@ export function CodeIde({
         <IdeActions
           setup={setup}
           submittedMessage={submittedMessage}
+          submitLabel={submitLabel}
           onReset={() => setResetKey((key) => key + 1)}
           onSubmit={onSubmit}
         />
@@ -135,11 +139,13 @@ function OutputPanel({ output }: { output: SandboxSetup["output"] }) {
 function IdeActions({
   setup,
   submittedMessage,
+  submitLabel,
   onReset,
   onSubmit,
 }: {
   setup: SandboxSetup;
   submittedMessage: string;
+  submitLabel: string;
   onReset: () => void;
   onSubmit?: SubmitHandler;
 }) {
@@ -177,7 +183,7 @@ function IdeActions({
       </Button>
 
       <Button type="button" onClick={handleSubmit} disabled={submitting}>
-        {submitting ? "Submitting..." : "Submit solution"}
+        {submitting ? "Saving…" : submitLabel}
       </Button>
 
       {submitted && (

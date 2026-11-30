@@ -15,17 +15,11 @@ export type VoiceInterviewStatus =
  */
 export type AgentPresence = "waiting" | "present" | "left";
 
-/** What the Python voice agent needs to know, sent in the LiveKit token metadata. */
+/** The session the voice interview is about. The agent loads its answers from the backend. */
 export type VoiceInterviewContext = {
-  questionId: string;
-  questionTitle: string;
-  questionPrompt: string;
-  /** The candidate's submitted code, if any. */
-  solution?: string;
-  /** Follow-up from the code review; the interviewer asks it first. */
-  firstQuestion?: string;
-  /** The attempt started by the code review; the agent stores the answers on it. */
-  attemptId?: string;
+  sessionId: string;
+  /** Titles of the session's questions, shown in "What we're discussing". */
+  questionTitles: string[];
 };
 
 /** Follow-up progress the agent publishes as participant attributes. */

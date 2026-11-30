@@ -1,9 +1,8 @@
-import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { VoiceInterviewScreen } from "@/features/voice-interview/components/voice-interview-screen";
+import { ASSESSMENTS_ROUTE } from "@/features/assessments/routes";
 
-export const metadata: Metadata = { title: "AI code interview" };
-
-export default function VoiceInterviewPage() {
-  return <VoiceInterviewScreen />;
+/** The interview now belongs to a session (/assessments/voice-interview/[sessionId]). */
+export default function VoiceInterviewIndex() {
+  redirect(ASSESSMENTS_ROUTE);
 }

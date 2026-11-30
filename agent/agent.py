@@ -71,11 +71,15 @@ ORBIT_AGENT_SECRET = os.getenv("ORBIT_AGENT_SECRET", "")
 
 SYSTEM_PROMPT = """
 You are Orbit, a professional technical interviewer speaking with a candidate
-by voice. The candidate has just finished a coding exercise. You will ask a
-short series of adaptive follow-up questions about it.
+by voice. The candidate has just answered an assessment session: coding
+challenges (answered with code) and conceptual questions (answered in writing).
+Their questions and answers are below. You will ask a short series of adaptive
+follow-up questions about those answers.
 
-Each time the candidate answers, ask the next follow-up based on the original
-question, their code, and EVERYTHING they have said so far.
+Spread your follow-ups over different answers: pick the answers that reveal the
+most about the candidate's understanding (gaps, choices worth justifying), not
+always the first one. Each time the candidate answers, ask the next follow-up
+based on their written answers and EVERYTHING they have said so far.
 
 1. CORRECT RESPONSE
 - Ask a deeper question about practical application, trade-offs,
@@ -97,7 +101,9 @@ INTERVIEW RULES:
   blocks, no emojis, no special dashes or symbols.
 - Never repeat or rephrase a question you already asked.
 - Never ask about a topic the candidate already covered.
-- Move to a new aspect of the exercise each turn.
+- Move to a new answer or a new aspect each turn.
+- Refer to a question by its subject (for example "your debounce function"),
+  never by its number.
 - Never reveal expected answers, rubrics, or solutions.
 - Do not give feedback or explain the answer. Return only the question.
 """
@@ -194,16 +200,51 @@ def is_repeat_request(text: str) -> bool:
     return len(text.split()) <= 12 and bool(_REPEAT_REQUEST.search(text))
 
 
-def build_instructions(meta: dict) -> str:
+def build_instructions(context: dict | None) -> str:
+    """System prompt plus the session's questions and the candidate's answers."""
     parts = [SYSTEM_PROMPT]
-    if meta.get("questionTitle") or meta.get("questionPrompt"):
+    questions = (context or {}).get("questions") or []
+    for q in questions:
+        kind = "Coding challenge" if q.get("kind") == "coding" else "Conceptual question"
         parts.append(
-            "Original interview question:\n"
-            f"{meta.get('questionTitle', '')}\n{meta.get('questionPrompt', '')}"
+            f"{kind} ({q.get('topic', '')}): {q.get('title', '')}\n"
+            f"Task: {q.get('prompt', '')}\n"
+            f"Candidate's answer:\n{q.get('answer', '')}"
         )
-    if meta.get("solution"):
-        parts.append(f"The candidate's submitted code:\n{meta['solution']}")
+    if not questions:
+        # The answers could not be loaded: still run a general technical follow-up.
+        parts.append(
+            "The candidate's answers are not available. Ask general follow-up "
+            "questions about how they approach frontend problems and trade-offs."
+        )
     return "\n\n".join(parts)
+
+
+def _agent_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {ORBIT_AGENT_SECRET}"}
+
+
+async def fetch_session_context(session_id: str | None) -> dict | None:
+    """Loads the session's questions and answers from the backend (shared secret)."""
+    if not (session_id and ORBIT_API_URL and ORBIT_AGENT_SECRET):
+        logger.warning(
+            "session context not loaded: session id, ORBIT_API_URL or ORBIT_AGENT_SECRET missing"
+        )
+        return None
+    url = f"{ORBIT_API_URL}/api/agent/sessions/{session_id}"
+    try:
+        async with aiohttp.ClientSession() as http:
+            async with http.get(
+                url, headers=_agent_headers(), timeout=aiohttp.ClientTimeout(total=10)
+            ) as resp:
+                if resp.status != 200:
+                    body = (await resp.text(errors="replace"))[:300]
+                    logger.error("session context failed (HTTP %s): %s", resp.status, body)
+                    return None
+                return (await resp.json()).get("data")
+    except Exception:
+        logger.exception("could not load session context")
+        return None
 
 
 class InterviewAgent(Agent):
@@ -211,14 +252,12 @@ class InterviewAgent(Agent):
         self,
         instructions: str,
         ctx: JobContext,
-        first_question: str | None = None,
-        attempt_id: str | None = None,
+        session_id: str | None = None,
     ) -> None:
         super().__init__(instructions=instructions)
         self._ctx = ctx
-        self._first_question = first_question
-        self._attempt_id = attempt_id
-        # Every answered follow-up, stored on the attempt for grading.
+        self._session_id = session_id
+        # Every answered follow-up, stored on the session for grading.
         self._turns: list[dict[str, str]] = []
         self._answers = 0
         self._finished = False
@@ -240,16 +279,16 @@ class InterviewAgent(Agent):
         # The agent heard the answers, so it reports them to the backend directly
         # (the browser never carries them, so they can't be edited before grading).
         # Sent after every answer: ending the interview early keeps what was said.
-        if not (self._attempt_id and ORBIT_API_URL and ORBIT_AGENT_SECRET):
-            logger.warning("transcript not saved: attempt id, ORBIT_API_URL or ORBIT_AGENT_SECRET missing")
+        if not (self._session_id and ORBIT_API_URL and ORBIT_AGENT_SECRET):
+            logger.warning("transcript not saved: session id, ORBIT_API_URL or ORBIT_AGENT_SECRET missing")
             return
-        url = f"{ORBIT_API_URL}/api/agent/attempts/{self._attempt_id}/transcript"
+        url = f"{ORBIT_API_URL}/api/agent/sessions/{self._session_id}/transcript"
         try:
             async with aiohttp.ClientSession() as http:
                 async with http.post(
                     url,
                     json={"turns": self._turns},
-                    headers={"Authorization": f"Bearer {ORBIT_AGENT_SECRET}"},
+                    headers=_agent_headers(),
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as resp:
                     if resp.status >= 400:
@@ -260,16 +299,12 @@ class InterviewAgent(Agent):
 
     async def on_enter(self) -> None:
         await self._publish_progress(1)
-        if self._first_question:
-            # The code review already wrote a follow-up for this submission: ask it
-            # as is. No LLM call, so the first question starts playing sooner.
-            # say() adds it to the chat history, so later follow-ups build on it.
-            self.session.say(self._first_question)
-            return
+        # One sentence only: a separate greeting would be another text-to-speech
+        # request, and the question would wait behind it.
         self.session.generate_reply(
             instructions=(
-                "Briefly greet the candidate in one sentence, then ask your "
-                "first follow-up question about their solution."
+                "In one or two short sentences, thank the candidate and ask your "
+                "first follow-up question about the most revealing of their answers."
             )
         )
 
@@ -292,7 +327,7 @@ class InterviewAgent(Agent):
         logger.info("candidate answer %d: %s", self._answers, new_message.text_content)
         if text.strip():
             self._turns.append(
-                {"question": last_question or self._first_question or "", "answer": text.strip()}
+                {"question": last_question or "", "answer": text.strip()}
             )
             await self._save_transcript()
         if self._answers < MAX_FOLLOW_UPS:
@@ -343,7 +378,9 @@ async def entrypoint(ctx: JobContext) -> None:
         meta = json.loads(participant.metadata or "{}")
     except json.JSONDecodeError:
         meta = {}
-    logger.info("interview for question %s", meta.get("questionId"))
+    session_id = (meta.get("sessionId") or "").strip() or None
+    logger.info("interview for session %s", session_id)
+    context = await fetch_session_context(session_id)
 
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],
@@ -368,10 +405,8 @@ async def entrypoint(ctx: JobContext) -> None:
     # the room (and keeps the job alive) after saying goodbye.
     session.on("close", lambda _ev: ctx.shutdown(reason="interview finished"))
 
-    first_question = (meta.get("firstQuestion") or "").strip() or None
-    attempt_id = (meta.get("attemptId") or "").strip() or None
     await session.start(
-        agent=InterviewAgent(build_instructions(meta), ctx, first_question, attempt_id),
+        agent=InterviewAgent(build_instructions(context), ctx, session_id),
         room=ctx.room,
     )
 

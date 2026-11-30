@@ -23,7 +23,6 @@ import { VoiceWaveform } from "./voice-waveform";
 
 type InterviewerStageProps = {
   className?: string;
-  questionTitle: string;
   status: VoiceInterviewStatus;
   progress: FollowUpProgress | null;
   agentPresence: AgentPresence;
@@ -41,7 +40,6 @@ type InterviewerStageProps = {
 /** Main interview card: heading, live interviewer orb, voice bars, and the mic control. */
 export function InterviewerStage({
   className,
-  questionTitle,
   status,
   progress,
   agentPresence,
@@ -71,11 +69,11 @@ export function InterviewerStage({
         {getProgressLabel(progress)}
       </p>
       <h3 className="mt-4 text-heading-md text-foreground">
-        Let&apos;s unpack your {questionTitle} solution
+        Let&apos;s talk through your answers
       </h3>
       <p className="mt-2 text-body-md text-muted-foreground">
-        I&apos;ll ask a few focused questions about your implementation,
-        trade-offs, and edge cases.
+        I&apos;ll ask a few focused questions about your answers: your
+        decisions, trade-offs, and edge cases.
       </p>
 
       <div className="mt-8 flex flex-col items-center text-center sm:mt-12">

@@ -6,16 +6,17 @@ import type { FollowUpProgress } from "../types";
 
 type DiscussionCardProps = {
   className?: string;
-  questionTitle: string;
+  /** Titles of the session's questions. */
+  questionTitles: string[];
   progress: FollowUpProgress | null;
   /** Question text the interviewer asked, keyed by follow-up turn (1-based). */
   questionsByTurn: Record<number, string>;
 };
 
-/** "What we're discussing": the submitted solution and each follow-up as it is asked. */
+/** "What we're discussing": the session's questions and each follow-up as it is asked. */
 export function DiscussionCard({
   className,
-  questionTitle,
+  questionTitles,
   progress,
   questionsByTurn,
 }: DiscussionCardProps) {
@@ -25,8 +26,13 @@ export function DiscussionCard({
     <Card padding="none" className={cn("gap-0 p-4 sm:p-6", className)}>
       <CardTitle>What we&apos;re discussing</CardTitle>
       <p className="mt-4 text-body-sm text-muted-foreground">
-        Your submitted {questionTitle} implementation
+        Your answers to:
       </p>
+      <ul className="mt-1.5 flex list-disc flex-col gap-0.5 pl-4 text-body-sm text-muted-foreground">
+        {questionTitles.map((title) => (
+          <li key={title}>{title}</li>
+        ))}
+      </ul>
 
       {totalTurns > 0 ? (
         <ol className="mt-4 flex flex-col gap-4">

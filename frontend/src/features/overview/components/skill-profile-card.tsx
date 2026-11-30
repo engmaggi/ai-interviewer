@@ -6,13 +6,22 @@ import {
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 
-import { MAX_SKILL_LEVEL } from "../data";
+import Link from "next/link";
+
+import { MAX_RUBRIC_LEVEL as MAX_SKILL_LEVEL } from "@/features/assessment-results/lib/levels";
 import type { SkillLevel } from "../types";
 
 /** Skills at level 3+ are shown as strengths (green); lower levels are growth areas (orange). */
 const STRENGTH_THRESHOLD = 3;
 
-export function SkillProfileCard({ skills }: { skills: SkillLevel[] }) {
+export function SkillProfileCard({
+  skills,
+  reportHref,
+}: {
+  skills: SkillLevel[];
+  /** The full report behind these levels, when there is one. */
+  reportHref: string | null;
+}) {
   return (
     <Card padding="lg" className="gap-5">
       <CardHeader>
@@ -21,6 +30,16 @@ export function SkillProfileCard({ skills }: { skills: SkillLevel[] }) {
           Your demonstrated strengths and growth areas
         </CardDescription>
       </CardHeader>
+
+      {skills.length === 0 ? (
+        <p className="text-body-sm text-muted-foreground">
+          Your competencies appear here after your first official assessment.{" "}
+          <Link href="/assessments" className="text-primary hover:underline">
+            Start one
+          </Link>
+          .
+        </p>
+      ) : null}
 
       <ul className="flex flex-col gap-4">
         {skills.map((skill) => (
@@ -41,6 +60,15 @@ export function SkillProfileCard({ skills }: { skills: SkillLevel[] }) {
           </li>
         ))}
       </ul>
+
+      {reportHref ? (
+        <Link
+          href={reportHref}
+          className="mt-auto w-fit text-label-md text-primary hover:underline"
+        >
+          View the full report
+        </Link>
+      ) : null}
     </Card>
   );
 }

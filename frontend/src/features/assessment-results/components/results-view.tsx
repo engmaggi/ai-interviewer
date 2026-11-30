@@ -7,6 +7,7 @@ import { ArrowRight, Loader2, RotateCcw } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { ASSESSMENTS_ROUTE } from "@/features/assessments/routes";
 import { ApiError } from "@/lib/api/client";
 import type { TargetSeniority } from "@/lib/constants/user";
 
@@ -14,8 +15,8 @@ import type { AssessmentReport } from "../types";
 import { AssessedLevelCard } from "./assessed-level-card";
 import { CompetencyBreakdownCard } from "./competency-breakdown-card";
 import { LevelEvidenceCard } from "./level-evidence-card";
+import { QuestionScoresCard } from "./question-scores-card";
 
-const PLAYGROUND_ROUTE = "/assessments/playground";
 const ROADMAP_ROUTE = "/learning-paths";
 
 type Copy = { title: string; description: string };
@@ -85,7 +86,7 @@ export function ResultsView({
     body = (
       <StatusCard {...notFoundCopy}>
         <Link
-          href={PLAYGROUND_ROUTE}
+          href={ASSESSMENTS_ROUTE}
           className={buttonVariants({ className: "w-full sm:w-fit" })}
         >
           Start a coding challenge
@@ -115,6 +116,7 @@ export function ResultsView({
     body = (
       <>
         <AssessedLevelCard report={report} target={target} />
+        <QuestionScoresCard scores={report.questionScores} />
 
         {/* Mobile stacks (12px gaps) · tablet 1fr + 262px · desktop 1fr + 395px. */}
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_262px] sm:gap-5 lg:grid-cols-[minmax(0,1fr)_395px] lg:gap-6">

@@ -92,7 +92,9 @@ export function RegisterForm() {
           label="Developer role"
           disabled={!roles.data}
           helperText={
-            roles.isError ? "We couldn't load the roles. Refresh to try again." : undefined
+            roles.isError
+              ? "We couldn't load the roles. Refresh to try again."
+              : undefined
           }
           error={errors.developerRole?.message}
           {...register("developerRole")}

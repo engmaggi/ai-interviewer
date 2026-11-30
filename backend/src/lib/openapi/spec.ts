@@ -174,8 +174,8 @@ export function buildOpenApiSpec(serverUrl: string): Json {
           responses: {
             "200": success("Everything works.", {
               type: "object",
-              properties: { data: { type: "object", properties: { status: { type: "string", enum: ["ok"] } } } },
-            }, { data: { status: "ok" } }),
+              properties: { data: { type: "object", properties: { status: { type: "string", enum: ["ok"] }, commit: { type: ["string", "null"], description: "Deployed commit (null outside Render)." } } } },
+            }, { data: { status: "ok", commit: null } }),
             ...errors([E.internal]),
           },
         },

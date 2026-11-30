@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { ResumeSessionBanner } from "@/features/assessment-session/components/resume-session-banner";
 import { PracticeList } from "@/features/practice/components/practice-list";
 
 export const metadata: Metadata = { title: "Practice" };
@@ -12,11 +13,13 @@ export default function PracticePage() {
           Practice
         </h1>
         <p className="text-body-md text-muted-foreground">
-          Sharpen your skills with coding challenges, then talk through your
-          solution with the AI interviewer.
+          Pick a topic for a 4-question practice session (2 coding, 2
+          conceptual), then talk your answers through with the AI interviewer.
+          Practice never changes your assessed level.
         </p>
       </header>
 
+      <ResumeSessionBanner domain="practice" />
       <PracticeList />
     </div>
   );
