@@ -11,6 +11,9 @@ Monorepo for Orbit: a coding assessment with an AI voice follow-up interview.
 External services: **Supabase** (auth + Postgres), **LiveKit Cloud** (voice rooms + agent
 hosting), **Groq** (code review, grading, and the agent's speech-to-text, LLM and text-to-speech).
 
+Design decisions, architectural patterns and testing are documented in
+[`DESIGN_AND_TESTING.md`](./DESIGN_AND_TESTING.md).
+
 ```
 Browser ──► Frontend :3000 ──(/api/* rewrite)──► Backend :3001 ──► Supabase, Groq
    │              └─ /livekit/token
